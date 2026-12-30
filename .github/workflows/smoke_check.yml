@@ -1,0 +1,23 @@
+name: Smoke Check (Zero Quota)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install minimal dependencies
+        run: pip install pillow numpy edge-tts
+      - name: Compile Python scripts & validate JSON/notebook
+        run: |
+          python -m py_compile scripts/*.py
+          python -c "import json; json.load(open('kaggle_t4x2_generate.ipynb')); json.load(open('past_titles.json')); print('JSON & notebook OK')"
+      - name: Generate starter logo & ambient drone
+        run: |
+          python scripts/init_assets.py
+          ls -lh assets/

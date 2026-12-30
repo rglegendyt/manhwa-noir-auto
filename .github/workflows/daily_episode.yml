@@ -1,0 +1,221 @@
+name: Daily Hindi Noir Manhwa Episode
+
+on:
+  schedule:
+    # Runs daily at 04:00 UTC (9:30 AM IST)
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      episode_id:
+        description: 'Episode ID (leave blank for auto UTC date)'
+        required: false
+        default: ''
+      idea:
+        description: 'Custom noir thriller premise (leave blank for auto standalone story)'
+        required: false
+        default: ''
+      upload_to_youtube:
+        description: 'Upload target override (auto uses ENABLE_YOUTUBE_UPLOAD var; default is Google Drive only)'
+        required: false
+        type: choice
+        options:
+          - 'auto'
+          - 'false'
+          - 'true'
+        default: 'auto'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: manhwa-noir-kaggle
+  cancel-in-progress: false
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve upload mode & verify target secret
+        env:
+          INPUT_YT: ${{ github.event.inputs.upload_to_youtube }}
+          VAR_YT: ${{ vars.ENABLE_YOUTUBE_UPLOAD }}
+          YT_TOKEN_HI: ${{ secrets.YT_TOKEN_HI }}
+          GDRIVE_TOKEN: ${{ secrets.GDRIVE_TOKEN }}
+        run: |
+          if [ "$INPUT_YT" = "true" ]; then
+            YT_ENABLED="true"
+          elif [ "$INPUT_YT" = "false" ]; then
+            YT_ENABLED="false"
+          else
+            case "$(printf '%s' "$VAR_YT" | tr '[:upper:]' '[:lower:]')" in
+              true|1|yes) YT_ENABLED="true" ;;
+              *) YT_ENABLED="false" ;;
+            esac
+          fi
+          echo "UPLOAD_TO_YOUTUBE=$YT_ENABLED" >> "$GITHUB_ENV"
+          echo "Resolved upload mode: UPLOAD_TO_YOUTUBE=$YT_ENABLED"
+          if [ "$YT_ENABLED" = "true" ] && [ -z "$YT_TOKEN_HI" ]; then
+            echo "::error::ENABLE_YOUTUBE_UPLOAD is enabled, but YT_TOKEN_HI secret is missing."
+            exit 1
+          fi
+          if [ "$YT_ENABLED" != "true" ] && [ -z "$GDRIVE_TOKEN" ]; then
+            echo "::error::Drive-only mode is active, but GDRIVE_TOKEN secret is missing."
+            exit 1
+          fi
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Notify Discord (Started)
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          MODE="Google Drive only"
+          if [ "$UPLOAD_TO_YOUTUBE" = "true" ]; then
+            MODE="YouTube"
+          fi
+          python scripts/notify.py --title "Manhwa Noir Run #${{ github.run_number }} Started" --status "started" --message "Trigger: ${{ github.event_name }} | Target: ${MODE}"
+
+      - name: Install FFmpeg and fonts
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          fi
+
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-v1
+
+      - name: Install Python dependencies
+        run: |
+          pip install -r requirements.txt
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
+            playwright install chromium
+          fi
+
+      - name: Generate standalone Hinglish noir script
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_BACKUP: ${{ secrets.GEMINI_API_KEY_BACKUP }}
+          INPUT_EP: ${{ github.event.inputs.episode_id }}
+          INPUT_IDEA: ${{ github.event.inputs.idea }}
+        run: |
+          EP="$INPUT_EP"
+          if [ -z "$EP" ]; then
+            EP="ep_$(date -u +%Y%m%d)"
+          fi
+          echo "EP=$EP" >> "$GITHUB_ENV"
+          python scripts/01_generate_script.py --episode "$EP" --idea "$INPUT_IDEA"
+
+      - name: Generate SDXL 1344x768 noir art + svara-tts-v1 Hindi voice on Kaggle T4 x2
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+          SDXL_MODEL: ${{ vars.SDXL_MODEL }}
+          SDXL_LORA: ${{ vars.SDXL_LORA }}
+          SDXL_LORA_WEIGHT: ${{ vars.SDXL_LORA_WEIGHT }}
+          SDXL_LORA_SCALE: ${{ vars.SDXL_LORA_SCALE }}
+          SDXL_LORA_TRIGGER: ${{ vars.SDXL_LORA_TRIGGER }}
+          SVARA_MODEL: ${{ vars.SVARA_MODEL }}
+        run: python scripts/run_kaggle_batch.py --episode "$EP"
+
+      - name: Master voice & assemble 1080p30 crossfaded MP4 (no burned-in captions)
+        env:
+          CHANNEL_NAME: ${{ vars.CHANNEL_NAME }}
+        run: python scripts/run_episode.py --episode "$EP" --fade 0.9
+
+      - name: Generate noir brush-label thumbnail
+        run: python scripts/make_thumbnail.py --episode "$EP" --out "episodes/${EP}/output/thumb_hi.jpg"
+
+      - name: Prepare episode summary
+        run: |
+          TITLE=$(python -c "import json, os; ep=os.environ['EP']; print(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8'))['episode_title'])")
+          MODE="Google Drive only"
+          if [ "$UPLOAD_TO_YOUTUBE" = "true" ]; then
+            MODE="YouTube"
+          fi
+          echo "- **Episode:** ${EP}" > summary_links.md
+          echo "- **Title:** ${TITLE}" >> summary_links.md
+          echo "- **Upload Mode:** ${MODE}" >> summary_links.md
+
+      - name: Upload to Google Drive (Drive-only mode)
+        if: env.UPLOAD_TO_YOUTUBE != 'true'
+        env:
+          GDRIVE_TOKEN: ${{ secrets.GDRIVE_TOKEN }}
+          GDRIVE_FOLDER: ${{ vars.GDRIVE_FOLDER }}
+        run: |
+          FOLDER="${GDRIVE_FOLDER:-Manhwa-Noir-Episodes}"
+          python scripts/backup_drive.py \
+            --episode "$EP" \
+            --root-folder "$FOLDER" \
+            --label "${EP}-run-${{ github.run_number }}" \
+            --require-token \
+            --require-video \
+            --summary-file summary_links.md
+          cat summary_links.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload to YouTube (Hindi-only, soft SRT captions)
+        if: env.UPLOAD_TO_YOUTUBE == 'true'
+        env:
+          YT_TOKEN_HI: ${{ secrets.YT_TOKEN_HI }}
+          PLAYLIST_NAME: ${{ vars.PLAYLIST_NAME }}
+        run: |
+          mkdir -p secrets
+          printf '%s' "$YT_TOKEN_HI" > secrets/yt_token_hi.json
+          TITLE=$(python -c "import json, os; ep=os.environ['EP']; print(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8'))['episode_title'])")
+          DESC=$(python -c "import json, os; ep=os.environ['EP']; print(json.load(open(f'episodes/{ep}/episode.json'))['description'])")
+          TAGS=$(python -c "import json, os; ep=os.environ['EP']; print(','.join(json.load(open(f'episodes/{ep}/episode.json')).get('tags', [])))")
+          PL="${PLAYLIST_NAME:-Dark Panel HI — Manhwa Thrillers}"
+          OUT_LOG=$(python scripts/06_upload_youtube.py \
+            --token secrets/yt_token_hi.json \
+            --video "episodes/${EP}/output/final_${EP}.mp4" \
+            --thumbnail "episodes/${EP}/output/thumb_hi.jpg" \
+            --title "$TITLE" \
+            --description "$DESC" \
+            --tags "$TAGS" \
+            --episode-json "episodes/${EP}/episode.json" \
+            --timeline-json "episodes/${EP}/audio/timeline.json" \
+            --captions "episodes/${EP}/audio/captions.srt" \
+            --playlist "$PL")
+          echo "$OUT_LOG"
+          URL=$(echo "$OUT_LOG" | grep -oE 'https://youtu.be/[A-Za-z0-9_-]+' | tail -n 1 || true)
+          echo "VIDEO_URL=$URL" >> "$GITHUB_ENV"
+          echo "- **YouTube:** ${URL}" >> summary_links.md
+          cat summary_links.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Persist past_titles.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add past_titles.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: record uploaded episode title (${EP})"
+            git push
+          fi
+
+      - name: Backup to Google Drive on failure
+        if: failure()
+        env:
+          GDRIVE_TOKEN: ${{ secrets.GDRIVE_TOKEN }}
+        run: python scripts/backup_drive.py --label "manhwa-noir-${EP:-run}-${{ github.run_number }}" || true
+
+      - name: Notify Discord (Finished)
+        if: always()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          python scripts/notify.py \
+            --title "Manhwa Noir Run #${{ github.run_number }} (${{ job.status }})" \
+            --status "${{ job.status }}" \
+            --links-file summary_links.md
