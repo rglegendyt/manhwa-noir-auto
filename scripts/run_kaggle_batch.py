@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import time
 import zipfile
@@ -45,7 +46,7 @@ def main() -> None:
         os.environ["KAGGLE_API_TOKEN"] = key
         os.environ.pop("KAGGLE_KEY", None)
 
-    kernel_slug = f"{username}/manhwa-noir-t4x2"
+    kernel_slug = f"{username}/manhwa-noir-t4x2-generator"
     nb = json.loads((root / "kaggle_t4x2_generate.ipynb").read_text(encoding="utf-8"))
 
     ep_data = json.loads((ep_dir / "episode.json").read_text(encoding="utf-8"))
@@ -129,7 +130,14 @@ def main() -> None:
     }, indent=2), encoding="utf-8")
 
     print(f"[KG] Pushing kernel {kernel_slug} (T4 x2: {ep_data['sdxl_model']} + {ep_data['tts_model']})...", flush=True)
-    print(f"[KG] {run(['kaggle', 'kernels', 'push', '-p', str(stage_k)])}", flush=True)
+    push_out = run(["kaggle", "kernels", "push", "-p", str(stage_k)])
+    print(f"[KG] {push_out}", flush=True)
+    m_slug = re.search(r"kaggle\.com/code/([^/\s]+/[^/\s]+)", push_out)
+    if m_slug:
+        pushed_slug = m_slug.group(1).rstrip(".,)")
+        if pushed_slug != kernel_slug:
+            print(f"[KG] Using pushed kernel slug: {pushed_slug}", flush=True)
+            kernel_slug = pushed_slug
 
     deadline = time.time() + args.timeout_min * 60
     while time.time() < deadline:
