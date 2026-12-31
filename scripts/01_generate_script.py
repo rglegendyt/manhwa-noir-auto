@@ -1,4 +1,4 @@
-"""Generate standalone first-person Hinglish thriller episode.json via Gemini."""
+"""Generate standalone first-person Hinglish thriller episode.json via multi-step Gemini calls (Outline + 6 focused Chapters)."""
 import argparse
 import hashlib
 import json
@@ -83,8 +83,7 @@ def load_past_titles(path: Path) -> list[str]:
 def clean_narration(text: str) -> str:
     s = str(text or "")
     s = re.sub(r"[*_`#\[\]{}]", "", s)
-    s = re.sub(r"\s+", " ", s).strip()
-    return s
+    return re.sub(r"\s+", " ", s).strip()
 
 
 def clean_visual_tags(text: str) -> str:
@@ -92,102 +91,10 @@ def clean_visual_tags(text: str) -> str:
     s = re.sub(r"[\[\]{}]", " ", s)
     s = BANNED_VISUAL_TERMS.sub("", s)
     s = re.sub(r"\s*,\s*,+", ", ", s)
-    s = re.sub(r"\s+", " ", s).strip(" ,.")
-    return s
+    return re.sub(r"\s+", " ", s).strip(" ,.")
 
 
-def build_prompt(episode_id: str, idea: str, past_titles: list[str]) -> str:
-    avoid = "\n".join(f"- {t}" for t in past_titles[-12:]) or "- (none yet)"
-    return f"""
-You are a top Hindi dark-thriller audio-drama writer crafting an original standalone YouTube story inspired by high-retention FULL-COLOR Korean thriller manhwa / webtoons (mistaken identity, calm psychological bluffing, betrayal -> cold revenge, secret billionaire/underworld chairman).
-
-Episode ID: {episode_id}
-Concept: {idea}
-
-Avoid repeating these recent titles/plots:
-{avoid}
-
-STRICT STORY & FORMAT RULES:
-1. **100% standalone complete story** (NO "Part 1", NO "Part 2", NO cliffhanger sequel begging). Deliver a sharp, satisfying ending with a final chilling twist/payoff.
-2. **First-person solo male narrator ("मैं")** telling the story in calm, cold, gripping **conversational Hinglish**: write Hindi grammar and spoken words in clean **Devanagari Hindi**, while keeping natural English nouns in standard English spelling (e.g., `underworld boss`, `Maybach`, `contract`, `funeral`, `forensic lab`, `boardroom`, `audit`, `chairman`). Keep narration free of emojis, asterisks, or brackets.
-3. **Scene pacing:** Generate **EXACTLY 72 to 80 scenes**. Each scene's `narration` MUST be **22 to 28 words** (~9-11 seconds spoken at a calm 140-155 WPM baritone pace). Target ~11-13 minutes total runtime!
-4. **Visual continuity (MAKE IT FEEL LIKE ONE COMPLETE EPISODE, NOT RANDOM IMAGES):**
-   - Structure the story into **6 to 8 chapters** (~10-12 consecutive scenes per chapter).
-   - **Inside each chapter, keep the EXACT SAME location, time of night, and color palette across shots!** Vary camera framing naturally like a film storyboard: wide establishing shot -> medium shot -> over-the-shoulder -> close-up face reaction -> object detail.
-   - Only switch locations/lighting when starting a **new chapter** (our video editor automatically inserts a cinematic fade-to-black at chapter breaks).
-5. **Distinct, consistent character design:**
-   - Define 3 unmistakable color-coded characters (`mc`, `rival`, `ally`) with fixed hair, clothing colors, and accessories so viewers recognize them instantly in every scene.
-   - For single-character close-ups/medium shots, set `"characters": ["mc"]` (or `["rival"]` / `["ally"]`) so our IP-Adapter reference portrait locks their exact face, hair, and outfit across the entire video!
-   - Use `"characters": ["mc", "rival"]` sparingly for confrontation shots, and `"characters": []` for `no humans` object shots or side characters.
-6. **Dramatic pauses:** Set `pause_after_s` to `0.55` to `0.85` right before major plot twists, internal monologues, or chilling quotes; use `0.20` to `0.32` for normal flow.
-7. **Solo narrator delivery (`delivery` field):** `"calm"` (~80%), `"whisper"`, `"tension"`, `"shout"` (max 1–2 climax scenes).
-8. **Title, Description & SEO Tags rules:**
-   - English curiosity-gap title ending with `| (Hindi)` (<= 95 chars). **ZERO character names** in titles or thumbnail labels!
-   - `description`: 2–3 gripping Hinglish hook lines (no spoilers, no hashtags — our uploader auto-appends Chapters, Channel CTA, and clean Hashtags!).
-   - `tags`: **12 to 16 targeted YouTube SEO tags** (each <= 30 chars, mix of Hindi manhwa search terms + this exact story's tropes like mafia, CEO revenge, betrayal, billionaire, mistaken identity, audio story).
-9. **Visual tag rules (CRITICAL — for SDXL / Illustrious-XL full-color Korean manhwa):**
-   - Write every `image_prompt`, `thumbnail_prompt`, and `characters` entry as **concise, comma-separated Danbooru-style visual tags**, NOT prose sentences!
-   - **Always start `image_prompt` with subject count**: `1boy, solo`, `1girl, solo`, `2boys`, `1boy, 1girl`, `multiple boys`, or `no humans`.
-   - **NEVER put proper character names** inside `image_prompt` or `thumbnail_prompt`! Describe them visually instead.
-   - **ALWAYS include rich explicit COLORS and LIGHTING**: warm golden amber chandelier, cobalt blue night sky, cyan neon reflections, crimson tie/accents, rich mahogany desk, warm natural skin tones, deep navy shadows!
-   - **STRICTLY BANNED words inside `image_prompt`, `thumbnail_prompt`, and `characters`:** `noir`, `monochrome`, `greyscale`, `grayscale`, `black and white`, `slate gray`, `sketch`, `lineart`, `manga`, `screentone`, `text`, `caption`, `speech bubble`, `split screen`, `multiple panels`, `comic grid`.
-10. **Thumbnail rules:** ONE unified FULL-COLOR 16:9 Korean manhwa confrontation scene with 2 contrasting characters (left: panicked sweating older man in dark navy suit + red tie; right: calm handsome young black-haired man in black turtleneck smirking coldly across a glossy mahogany table), glowing warm amber chandelier + blue rainy skyline window behind them, flying papers, rich colors.
-11. **NO sci-fi / doomsday / fantasy slop:** Grounded urban thriller / corporate revenge / underworld bluff only!
-
-Return STRICT valid JSON only (no markdown fences):
-{{
-  "episode_id": "{episode_id}",
-  "story_title": "Short internal story name",
-  "episode_title": "Curiosity hook English title with stakes & reversal | (Hindi)",
-  "title_variants": [
-    "Variant 1 <= 92 chars | (Hindi)",
-    "Variant 2 <= 92 chars | (Hindi)",
-    "Variant 3 <= 92 chars | (Hindi)"
-  ],
-  "thumbnail_labels": {{
-    "left": "FAKE BOSS",
-    "right": "TRUE OWNER",
-    "accent": "COLD REVENGE"
-  }},
-  "thumbnail_prompt": "2boys, luxury corporate boardroom, floor-to-ceiling glass window, rainy midnight city skyline, cyan and magenta neon lights, warm golden chandelier overhead, mahogany conference table, flying white papers, left side panicked sweating older businessman in dark navy suit and red tie leaning back shocked, right side calm handsome young man with messy black hair in black turtleneck and tailored long coat sitting with cold smirk, intense eye contact, full color, vibrant lighting, dramatic contrast",
-  "description": "एक आम इंसान जिसे सबने कमज़ोर समझकर धोखा दिया... लेकिन उस बारिश वाली रात को एक चाल ने सब कुछ पलट दिया।\\n\\nसुनिए यह standalone dark-thriller Korean manhwa story पूरी Hindi narration के साथ — बिना किसी Part 2 के इंतज़ार के!",
-  "tags": ["manhwa hindi", "manhwa explained in hindi", "hindi thriller story", "revenge manhwa hindi", "webtoon hindi", "billionaire story hindi", "betrayal story hindi", "korean manhwa hindi", "dark thriller hindi", "audio story hindi", "mafia manhwa hindi", "ceo revenge hindi", "hindi story", "manhwa recap hindi"],
-  "fps": 30,
-  "width": 1920,
-  "height": 1080,
-  "ambient_volume": 0.018,
-  "characters": {{
-    "mc": "1boy, handsome East Asian man, mid-20s, sharp dark eyes, messy swept black hair, calm cold expression, warm pale skin, black turtleneck sweater, tailored long black wool coat",
-    "rival": "1boy, older man, late-40s, slicked-back graying hair, sharp angular face, dark navy double-breasted suit, crimson silk tie, gold wristwatch, arrogant expression",
-    "ally": "1girl, composed young woman, mid-20s, sleek black hair tied low, gold hairpin, tailored camel trench coat over black dress, sharp calculating eyes"
-  }},
-  "scenes": [
-    {{
-      "id": 1,
-      "chapter": "The Cold Summons",
-      "delivery": "calm",
-      "mood": "tension",
-      "pause_after_s": 0.55,
-      "characters": ["mc"],
-      "narration": "सिर्फ पाँच सौ रुपये के लिए मैं एक बारिश से भीगी skyscraper के boardroom में पहुँचा था... लेकिन आज मेरी किस्मत बदल गई।",
-      "image_prompt": "1boy, solo, wide shot, back view, standing in vast luxury glass boardroom, floor-to-ceiling windows, heavy rain droplets on glass, glowing blue and gold city skyline at night, polished mahogany floor reflecting amber ceiling lights, dramatic rim light, deep navy shadows, full color"
-    }},
-    {{
-      "id": 2,
-      "chapter": "The Cold Summons",
-      "delivery": "calm",
-      "mood": "tension",
-      "pause_after_s": 0.45,
-      "characters": [],
-      "narration": "फर्श पर वह सस्ता सफेद envelope पड़ा था जिसमें मेरी आखिरी salary के पाँच सौ रुपये रखे थे।",
-      "image_prompt": "no humans, close-up, worn brown leather shoes beside crumpled white paper envelope on glossy dark marble floor, warm golden lamp reflection, cold blue window light, rain outside, sharp focus, rich contrast, full color"
-    }}
-  ]
-}}
-""".strip()
-
-
-def call_gemini(prompt: str) -> dict:
+def get_gemini_config() -> tuple[list[str], list[str], types.HttpOptions]:
     keys = [
         k for k in [
             os.environ.get("GEMINI_API_KEY", "").strip(),
@@ -207,44 +114,187 @@ def call_gemini(prompt: str) -> dict:
             "gemini-3.1-flash-lite",
             "gemini-3.8-flash",
         ]
-
     try:
         http_opts = types.HttpOptions(
             api_version="v1beta",
-            timeout=120_000,
+            timeout=90_000,
             retry_options=types.HttpRetryOptions(attempts=1),
         )
     except Exception:
-        http_opts = types.HttpOptions(api_version="v1beta", timeout=120_000)
+        http_opts = types.HttpOptions(api_version="v1beta", timeout=90_000)
+    return keys, models, http_opts
 
+
+def call_gemini(prompt: str, label: str, temperature: float = 0.80, validator=None) -> dict:
+    keys, models, http_opts = get_gemini_config()
     last_err = None
     for rnd in range(1, 3):
         if rnd > 1:
-            print("[SCRIPT] All models hit transient errors — waiting 10s before retry round 2...", flush=True)
+            print(f"[SCRIPT] {label}: transient failure across models — waiting 10s before retry round 2...", flush=True)
             time.sleep(10)
         for model_name in models:
             for ki, api_key in enumerate(keys, 1):
                 t0 = time.time()
                 try:
                     client = genai.Client(api_key=api_key, http_options=http_opts)
-                    print(f"[SCRIPT] Round {rnd}: calling {model_name} (v1beta, key #{ki}, timeout=120s)...", flush=True)
+                    print(f"[SCRIPT] {label} | round {rnd} | {model_name} (key #{ki})...", flush=True)
                     resp = client.models.generate_content(
                         model=model_name,
                         contents=prompt,
                         config=types.GenerateContentConfig(
                             response_mime_type="application/json",
-                            temperature=0.82,
+                            temperature=temperature,
                         ),
                     )
                     raw = (resp.text or "").strip()
                     raw = re.sub(r"^```json\s*|\s*```$", "", raw, flags=re.I).strip()
                     parsed = json.loads(raw)
-                    print(f"[SCRIPT] Success from {model_name} (key #{ki}) in {time.time() - t0:.1f}s", flush=True)
+                    if validator is not None:
+                        validator(parsed)
+                    print(f"[SCRIPT] {label} OK via {model_name} (key #{ki}) in {time.time() - t0:.1f}s", flush=True)
                     return parsed
                 except Exception as e:
                     last_err = e
-                    print(f"[SCRIPT] {model_name} (key #{ki}) failed after {time.time() - t0:.1f}s: {e}", flush=True)
-    raise RuntimeError(f"All Gemini keys/models failed. Last error: {last_err}")
+                    print(f"[SCRIPT] {label} {model_name} (key #{ki}) failed after {time.time() - t0:.1f}s: {e}", flush=True)
+    raise RuntimeError(f"{label}: all Gemini keys/models failed. Last error: {last_err}")
+
+
+def build_outline_prompt(episode_id: str, idea: str, past_titles: list[str]) -> str:
+    avoid = "\n".join(f"- {t}" for t in past_titles[-12:]) or "- (none yet)"
+    return f"""
+You are a top Hindi dark-thriller showrunner planning a **100% standalone 6-chapter Korean manhwa audio-drama** (~12 minutes, 72-78 total scenes).
+
+Episode ID: {episode_id}
+Concept: {idea}
+
+Avoid repeating these recent titles/plots:
+{avoid}
+
+PLANNING RULES:
+1. Complete standalone story arc across **EXACTLY 6 chapters** (12 to 13 scenes each). Chapter 6 MUST deliver a sharp, satisfying twist and complete ending (NO Part 2 / cliffhanger).
+2. Define **3 unmistakable color-coded characters** (`mc`, `rival`, `ally`) as concise comma-separated Danbooru visual tags (NO prose, NO character names, NO B&W/sketch words).
+3. Give each chapter a locked `location_tags` and `lighting_tags` (vivid full-color lighting: amber/gold lamps, cobalt/cyan night rain, crimson accents, mahogany interiors, deep navy shadows) so all shots inside that chapter look visually continuous like one real episode!
+4. `episode_title`: English curiosity-gap hook ending in `| (Hindi)` (<= 95 chars, ZERO character names, concrete stakes/reversal).
+5. `description`: 2-3 gripping Hinglish hook lines (no spoilers, no hashtags — uploader auto-adds Chapters, CTA, Hashtags).
+6. `tags`: 12-16 targeted YouTube SEO tags (each <= 30 chars).
+7. `thumbnail_prompt`: ONE unified FULL-COLOR 16:9 Korean manhwa confrontation scene with 2 contrasting characters (left: panicked sweating older man in dark navy suit + red tie; right: calm handsome young black-haired man in black turtleneck smirking coldly across mahogany table), glowing amber chandelier + blue rainy skyline window, flying papers.
+8. NO sci-fi / fantasy slop (no aliens, zombies, lasers, monsters, orbital strikes).
+
+Return STRICT valid JSON only (no markdown fences):
+{{
+  "episode_id": "{episode_id}",
+  "story_title": "Short internal name",
+  "episode_title": "Curiosity hook English title with stakes & reversal | (Hindi)",
+  "title_variants": [
+    "Variant 1 <= 92 chars | (Hindi)",
+    "Variant 2 <= 92 chars | (Hindi)",
+    "Variant 3 <= 92 chars | (Hindi)"
+  ],
+  "thumbnail_labels": {{
+    "left": "FAKE BOSS",
+    "right": "TRUE OWNER",
+    "accent": "COLD REVENGE"
+  }},
+  "thumbnail_prompt": "2boys, luxury corporate boardroom, floor-to-ceiling glass window, rainy midnight city skyline, cyan and crimson neon lights, warm golden chandelier, mahogany conference table, flying white papers, left side panicked sweating older businessman in dark navy suit and red tie, right side calm handsome young man with messy black hair in black turtleneck smirking coldly, full color, vibrant lighting, dramatic contrast",
+  "description": "एक आम इंसान जिसे सबने कमज़ोर समझकर धोखा दिया... लेकिन उस बारिश वाली रात को एक चाल ने सब कुछ पलट दिया।\\n\\nसुनिए यह standalone dark-thriller Korean manhwa story पूरी Hindi narration के साथ — बिना किसी Part 2 के इंतज़ार के!",
+  "tags": ["manhwa hindi", "manhwa explained in hindi", "hindi thriller story", "revenge manhwa hindi", "webtoon hindi", "billionaire story hindi", "betrayal story hindi", "korean manhwa hindi", "dark thriller hindi", "audio story hindi", "mafia manhwa hindi", "ceo revenge hindi", "hindi story", "manhwa recap hindi"],
+  "characters": {{
+    "mc": "1boy, handsome East Asian man, mid-20s, sharp dark eyes, messy swept black hair, calm cold expression, warm pale skin, black turtleneck sweater, tailored long black wool coat",
+    "rival": "1boy, older man, late-40s, slicked-back graying hair, sharp angular face, dark navy double-breasted suit, crimson silk tie, gold wristwatch, arrogant expression",
+    "ally": "1girl, composed young woman, mid-20s, sleek black hair tied low, gold hairpin, tailored camel trench coat over black dress, sharp calculating eyes"
+  }},
+  "chapters": [
+    {{
+      "chapter_num": 1,
+      "title": "The Cold Summons",
+      "scene_count": 13,
+      "location_tags": "luxury glass skyscraper boardroom, floor-to-ceiling windows, mahogany conference table, leather chairs, rainy midnight city skyline",
+      "lighting_tags": "warm golden amber chandelier, cool cobalt blue rain light, cyan city neon reflections, deep navy shadows, full color",
+      "beat_summary": "MC arrives for a small gig or meeting, gets humiliated and framed by rival while staying eerily calm.",
+      "ending_hook": "MC notices one crucial detail on the table that exposes rival's lie."
+    }}
+  ]
+}}
+""".strip()
+
+
+def build_chapter_prompt(
+    outline: dict,
+    chapter: dict,
+    chapter_idx: int,
+    total_chapters: int,
+    prev_tail: list[str],
+    shouts_left: int,
+) -> str:
+    is_last = chapter_idx == total_chapters
+    target_n = min(14, max(10, int(chapter.get("scene_count") or 12)))
+    prev_ctx = "\n".join(f"- {ln}" for ln in prev_tail) if prev_tail else "- (Story opening — hook the viewer in Scene 1 immediately!)"
+    ending_note = (
+        "THIS IS THE FINAL CHAPTER: deliver the chilling climax twist and a sharp, satisfying standalone ending (zero Part 2 begging)."
+        if is_last
+        else f"End this chapter naturally leading into this hook: {chapter.get('ending_hook', '')}"
+    )
+    return f"""
+You are writing **Chapter {chapter_idx} of {total_chapters}** for the Hindi dark-thriller Korean manhwa audio-drama "{outline.get('story_title', '')}".
+
+Story Premise: {outline.get('episode_title', '')}
+Characters (keep colors & outfits consistent; ONLY reference their keys in `characters` array):
+{json.dumps(outline.get('characters', {}), ensure_ascii=False)}
+
+Current Chapter:
+- Title: {chapter.get('title', '')}
+- Exact Scene Count: **{target_n} scenes**
+- Locked Location Tags: {chapter.get('location_tags', '')}
+- Locked Lighting/Color Tags: {chapter.get('lighting_tags', '')}
+- Story Beat: {chapter.get('beat_summary', '')}
+- {ending_note}
+
+Previous narration lines (continue seamlessly without repeating):
+{prev_ctx}
+
+STRICT WRITING & VISUAL-SYNC RULES:
+1. **First-person solo male narrator ("मैं")** in gripping, natural **conversational Hinglish**: Hindi grammar/words in clean **Devanagari Hindi**, natural English nouns in standard English spelling (`boardroom`, `audit`, `contract`, `Maybach`, `chairman`, `evidence`). No emojis, asterisks, or brackets.
+2. **Tight beat pacing:** Each scene's `narration` MUST be **20 to 26 words** (~8-10 seconds spoken). Write **EXACTLY {target_n} scenes**!
+3. **1:1 Visual-to-Narration Sync (CRITICAL!):** Every scene's `image_prompt` MUST literally depict the **exact object, person, facial reaction, or action mentioned in THAT scene's `narration`!** Vary camera framing smoothly like a film storyboard: wide establishing -> medium shot -> over-the-shoulder -> close-up face -> object detail.
+4. **Locked Location & Color Consistency:** Keep the chapter's location and color palette (`{chapter.get('location_tags', '')}` + `{chapter.get('lighting_tags', '')}`) in your visual tags so consecutive shots feel like ONE continuous movie scene!
+5. **Visual Tag Rules (SDXL / Illustrious-XL full-color Korean manhwa):**
+   - Concise comma-separated Danbooru-style tags (NOT prose sentences!).
+   - ALWAYS start `image_prompt` with subject count: `1boy, solo`, `1girl, solo`, `2boys`, `1boy, 1girl`, `multiple boys`, or `no humans`.
+   - **ZERO proper character names** in `image_prompt`!
+   - **BANNED visual words:** `noir`, `monochrome`, `greyscale`, `grayscale`, `black and white`, `slate gray`, `sketch`, `lineart`, `manga`, `screentone`, `text`, `caption`, `speech bubble`, `split screen`, `comic grid`.
+   - Set `"characters"` array to `["mc"]`, `["rival"]`, or `["ally"]` for single-character shots (triggers IP-Adapter portrait locking!), `["mc", "rival"]` only for occasional 2-person shots, or `[]` for `no humans` close-ups/extras.
+6. **Dramatic Rhythm (`pause_after_s` & `delivery`):**
+   - `pause_after_s`: `0.22–0.32` normal flow, `0.55–0.85` right before reveals/twists/chilling quotes.
+   - `delivery`: `"calm"` (default ~80%), `"whisper"`, `"tension"`, or `"shout"` (remaining budget for entire episode: **{shouts_left}** max!).
+
+Return STRICT valid JSON only (no markdown fences):
+{{
+  "scenes": [
+    {{
+      "delivery": "calm",
+      "mood": "tension",
+      "pause_after_s": 0.45,
+      "characters": ["mc"],
+      "narration": "सिर्फ पाँच सौ रुपये के लिए मैं बारिश से भीगी उस glass skyscraper के boardroom तक पहुँचा था... लेकिन आज मेरी किस्मत बदल गई।",
+      "image_prompt": "1boy, solo, wide shot, back view, {chapter.get('location_tags', '')}, {chapter.get('lighting_tags', '')}, standing quietly near glass window, rain droplets"
+    }}
+  ]
+}}
+""".strip()
+
+
+def validate_outline(d: dict) -> None:
+    chs = d.get("chapters") or []
+    if len(chs) < 5:
+        raise ValueError(f"Outline returned only {len(chs)} chapters (expected 6).")
+    if not isinstance(d.get("characters"), dict) or not d["characters"]:
+        raise ValueError("Outline missing characters dict.")
+
+
+def validate_chapter(d: dict, min_scenes: int = 8) -> None:
+    scs = d.get("scenes") or []
+    if len(scs) < min_scenes:
+        raise ValueError(f"Chapter returned only {len(scs)} scenes (expected >= {min_scenes}).")
 
 
 def main() -> None:
@@ -272,24 +322,65 @@ def main() -> None:
             f"Build escalating tension, sharp psychological bluffing, cold internal monologue, and a killer finale twist."
         )
 
-    data = call_gemini(build_prompt(args.episode, idea, past_titles))
+    # Phase 1: Story Bible & 6-Chapter Outline
+    outline = call_gemini(
+        build_outline_prompt(args.episode, idea, past_titles),
+        label="OUTLINE",
+        temperature=0.82,
+        validator=validate_outline,
+    )
+    chapters = outline["chapters"][:6]
+    char_map = {k: clean_visual_tags(v) for k, v in outline["characters"].items()}
 
-    data["episode_id"] = args.episode
-    data["fps"] = 30
-    data["width"] = 1920
-    data["height"] = 1080
-    data["ambient_volume"] = min(0.03, max(0.0, float(data.get("ambient_volume", 0.018))))
-
-    salt = f"{args.episode}|{rng.randint(1, 999999)}|{data.get('story_title', '')}"
+    # Phase 2: Generate each chapter separately so quality stays sharp from scene 1 to finale
+    all_scenes: list[dict] = []
+    prev_tail: list[str] = []
+    shouts_used = 0
+    salt = f"{args.episode}|{rng.randint(1, 999999)}|{outline.get('story_title', '')}"
     base_seed = int(hashlib.sha256(salt.encode("utf-8")).hexdigest()[:8], 16) % 2147480000
-    data["base_seed"] = base_seed
 
-    if isinstance(data.get("characters"), dict):
-        data["characters"] = {k: clean_visual_tags(v) for k, v in data["characters"].items()}
-    data["thumbnail_prompt"] = clean_visual_tags(data.get("thumbnail_prompt", ""))
+    for ci, ch in enumerate(chapters, start=1):
+        time.sleep(1.5)
+        ch_title = str(ch.get("title") or f"Chapter {ci}").strip()
+        ch_res = call_gemini(
+            build_chapter_prompt(outline, ch, ci, len(chapters), prev_tail, max(0, 2 - shouts_used)),
+            label=f"CH{ci}/{len(chapters)}",
+            temperature=0.78,
+            validator=validate_chapter,
+        )
+        raw_scs = ch_res.get("scenes") or []
+        for sc in raw_scs:
+            sid = len(all_scenes) + 1
+            deliv = str(sc.get("delivery", "calm")).strip().lower()
+            if deliv not in ("calm", "whisper", "tension", "shout"):
+                deliv = "calm"
+            if deliv == "shout":
+                shouts_used += 1
+                if shouts_used > 2:
+                    deliv = "tension"
+            narr = clean_narration(sc.get("narration", ""))
+            if not narr:
+                continue
+            img_p = clean_visual_tags(sc.get("image_prompt", ""))
+            valid_chars = [c for c in (sc.get("characters") or []) if c in char_map]
+            all_scenes.append({
+                "id": sid,
+                "chapter": ch_title,
+                "delivery": deliv,
+                "mood": str(sc.get("mood") or "tension").strip().lower(),
+                "pause_after_s": round(min(1.0, max(0.18, float(sc.get("pause_after_s", 0.28)))), 2),
+                "characters": valid_chars,
+                "narration": narr,
+                "image_prompt": img_p,
+                "seed": base_seed + sid * 31,
+            })
+        prev_tail = [s["narration"] for s in all_scenes[-2:]]
+
+    if len(all_scenes) < 40:
+        raise RuntimeError(f"Too few scenes assembled across chapters ({len(all_scenes)}).")
 
     raw_titles = [
-        t for t in [*(data.get("title_variants") or []), data.get("episode_title", "")]
+        t for t in [*(outline.get("title_variants") or []), outline.get("episode_title", "")]
         if t and not BANNED_TITLE_WORDS.search(str(t))
     ]
     cleaned_titles = []
@@ -300,35 +391,27 @@ def main() -> None:
         cleaned_titles.append(s[:100])
     win_title, ranked = pick_best_variant(
         cleaned_titles,
-        data.get("episode_title", "Wrong Turn Made Him The Silent Boss | (Hindi)"),
+        outline.get("episode_title", "Wrong Turn Made Him The Silent Boss | (Hindi)"),
     )
-    data["episode_title"] = win_title
-    data["ranked_titles"] = ranked
 
-    scenes = data.get("scenes") or []
-    if len(scenes) < 40:
-        raise RuntimeError(f"Too few scenes returned ({len(scenes)}). Expected 72-80.")
-
-    shouts = 0
-    last_chapter = "The Opening"
-    for idx, sc in enumerate(scenes, start=1):
-        sc["id"] = idx
-        sc["seed"] = base_seed + idx * 31
-        ch = str(sc.get("chapter") or "").strip()
-        if ch:
-            last_chapter = ch
-        sc["chapter"] = last_chapter
-        sc["pause_after_s"] = round(min(1.0, max(0.18, float(sc.get("pause_after_s", 0.28)))), 2)
-        deliv = str(sc.get("delivery", "calm")).strip().lower()
-        if deliv not in ("calm", "whisper", "tension", "shout"):
-            deliv = "calm"
-        if deliv == "shout":
-            shouts += 1
-            if shouts > 2:
-                deliv = "tension"
-        sc["delivery"] = deliv
-        sc["narration"] = clean_narration(sc.get("narration", ""))
-        sc["image_prompt"] = clean_visual_tags(sc.get("image_prompt", ""))
+    data = {
+        "episode_id": args.episode,
+        "story_title": str(outline.get("story_title") or "").strip(),
+        "episode_title": win_title,
+        "ranked_titles": ranked,
+        "title_variants": outline.get("title_variants") or [],
+        "thumbnail_labels": outline.get("thumbnail_labels") or {"left": "FAKE BOSS", "right": "TRUE OWNER", "accent": "COLD REVENGE"},
+        "thumbnail_prompt": clean_visual_tags(outline.get("thumbnail_prompt", "")),
+        "description": str(outline.get("description") or "").strip(),
+        "tags": outline.get("tags") or [],
+        "fps": 30,
+        "width": 1920,
+        "height": 1080,
+        "ambient_volume": 0.018,
+        "base_seed": base_seed,
+        "characters": char_map,
+        "scenes": all_scenes,
+    }
 
     ep_dir = root / "episodes" / args.episode
     ep_dir.mkdir(parents=True, exist_ok=True)
@@ -339,8 +422,8 @@ def main() -> None:
         past_titles.append(win_title)
         past_path.write_text(json.dumps(past_titles[-30:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    total_words = sum(len(s["narration"].split()) for s in scenes)
-    print(f"[SCRIPT] Saved {ep_json} | {len(scenes)} scenes | {total_words} words (~{total_words/148:.1f} min) | title={win_title}", flush=True)
+    total_words = sum(len(s["narration"].split()) for s in all_scenes)
+    print(f"[SCRIPT] Saved {ep_json} | {len(chapters)} chapters | {len(all_scenes)} scenes | {total_words} words (~{total_words/148:.1f} min) | title={win_title}", flush=True)
 
 
 if __name__ == "__main__":
