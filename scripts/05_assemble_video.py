@@ -1,6 +1,7 @@
-"""Assemble 1080p30 MP4: anti-jitter 2688x1536 Ken Burns, chunked 0.9s xfade cross-dissolves, bottom-right logo watermark, ZERO burned-in captions."""
+"""Assemble 1080p30 MP4: dynamic anti-jitter Ken Burns, chunked 0.9s xfade cross-dissolves, vibrant color grade, optional logo watermark, ZERO burned-in captions."""
 import argparse
 import json
+import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -31,20 +32,36 @@ def render_clip(
     width: int,
     height: int,
     fps: int,
-    zoom_in: bool,
+    motion_mode: int,
+    intense: bool,
 ) -> None:
-    """Render one smooth, jitter-free Ken Burns clip (upscale to 2688x1536 before zoompan)."""
+    """Render one smooth, jitter-free Ken Burns clip (zoom-in, zoom-out, pan-L->R, pan-R->L)."""
     frames = max(int(round(dur * fps)), fps)
     up_w, up_h = 2688, 1536
-    if zoom_in:
-        z_expr = f"min(1.0+0.14*on/{frames},1.14)"
+    delta = 0.17 if intense else 0.12
+    mode = motion_mode % 4
+    if mode == 0:
+        z_expr = f"min(1.0+{delta:.2f}*on/{frames},{1.0 + delta:.2f})"
+        x_expr = "iw/2-(iw/zoom/2)"
+        y_expr = "ih/2-(ih/zoom/2)"
+    elif mode == 1:
+        z_expr = f"max({1.0 + delta:.2f}-{delta:.2f}*on/{frames},1.0)"
+        x_expr = "iw/2-(iw/zoom/2)"
+        y_expr = "ih/2-(ih/zoom/2)"
+    elif mode == 2:
+        z_expr = f"{1.12 if not intense else 1.15:.2f}"
+        x_expr = f"(iw-iw/zoom)*on/{frames}"
+        y_expr = "ih/2-(ih/zoom/2)"
     else:
-        z_expr = f"max(1.14-0.14*on/{frames},1.0)"
+        z_expr = f"{1.12 if not intense else 1.15:.2f}"
+        x_expr = f"(iw-iw/zoom)*(1-on/{frames})"
+        y_expr = "ih/2-(ih/zoom/2)"
+
     vf = (
         f"scale={up_w}:{up_h}:force_original_aspect_ratio=increase,"
         f"crop={up_w}:{up_h},"
-        f"zoompan=z='{z_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps},"
-        f"setsar=1,eq=contrast=1.06:saturation=1.05:brightness=-0.02,"
+        f"zoompan=z='{z_expr}':x='{x_expr}':y='{y_expr}':d={frames}:s={width}x{height}:fps={fps},"
+        f"setsar=1,eq=contrast=1.07:saturation=1.15:brightness=0.01,"
         f"fps={fps},format=yuv420p"
     )
     cmd = [
@@ -53,7 +70,7 @@ def render_clip(
         "-vf", vf,
         "-frames:v", str(frames),
         "-an",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "17",
         "-r", str(fps), "-pix_fmt", "yuv420p",
         str(out_mp4),
     ]
@@ -61,7 +78,7 @@ def render_clip(
 
 
 def xfade_group(clips: list[Path], spans: list[float], fade_dur: float, out_mp4: Path, fps: int) -> None:
-    """Chain a small group of clips with exact fade cross-dissolves (low RAM, exact sync)."""
+    """Chain a small group of clips with exact fade cross-dissolves (low RAM, fast intermediate)."""
     if len(clips) == 1:
         run_cmd(["ffmpeg", "-y", "-i", str(clips[0]), "-c", "copy", str(out_mp4)], label=f"copy_{out_mp4.stem}")
         return
@@ -85,7 +102,7 @@ def xfade_group(clips: list[Path], spans: list[float], fade_dur: float, out_mp4:
         "-filter_complex", ";".join(fc_parts),
         "-map", "[vout]",
         "-an",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "17",
         "-r", str(fps), "-pix_fmt", "yuv420p",
         str(out_mp4),
     ]
@@ -116,14 +133,17 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
     if n == 0:
         raise RuntimeError("Timeline has 0 scenes.")
 
-    # Guard fade duration against any unexpectedly short beat & snap everything to exact frame boundaries (zero drift!)
+    delivery_by_id = {
+        int(sc["id"]): str(sc.get("delivery", "calm")).lower()
+        for sc in data.get("scenes", [])
+    }
+
     raw_spans = [float(x["span"]) for x in tl_scenes]
     safe_fade = 0.0 if n == 1 else round(min(fade_dur, max(0.25, min(raw_spans) * 0.35)) * fps) / fps
     fade_frames = int(round(safe_fade * fps))
     span_frames = [max(fade_frames + 1, int(round(s * fps))) for s in raw_spans]
     spans = [sf / float(fps) for sf in span_frames]
 
-    # Render each clip padded by +safe_fade (except final clip) so every crossfade lands on exact beat
     jobs = []
     clips: list[Path] = []
     for idx, item in enumerate(tl_scenes):
@@ -139,10 +159,12 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
         clip_dur = (span_frames[idx] + (fade_frames if idx < n - 1 else 0)) / float(fps)
         clip_mp4 = tmp_dir / f"clip_{sid:02d}.mp4"
         clips.append(clip_mp4)
-        jobs.append((img_path, clip_mp4, clip_dur, width, height, fps, (idx % 2 == 0)))
+        intense = delivery_by_id.get(sid, "calm") in ("tension", "shout")
+        jobs.append((img_path, clip_mp4, clip_dur, width, height, fps, idx, intense))
 
-    print(f"[ASM] Rendering {n} anti-jitter Ken Burns clips (fade={safe_fade}s, zoom 2688x1536 -> {width}x{height})...", flush=True)
-    with ThreadPoolExecutor(max_workers=2) as ex:
+    workers = max(2, min(4, os.cpu_count() or 2))
+    print(f"[ASM] Rendering {n} dynamic Ken Burns clips (workers={workers}, fade={safe_fade}s, 2688x1536 -> {width}x{height})...", flush=True)
+    with ThreadPoolExecutor(max_workers=workers) as ex:
         futs = [ex.submit(render_clip, *j) for j in jobs]
         done = 0
         for f in as_completed(futs):
@@ -151,7 +173,6 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
             if done == 1 or done % 10 == 0 or done == n:
                 print(f"[ASM] Clips done: {done}/{n}", flush=True)
 
-    # Hierarchical chunked xfade so 80+ scenes never blow up FFmpeg RAM
     cur_clips = clips
     cur_spans = spans
     pass_idx = 0
@@ -170,10 +191,10 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
 
     merged_video = cur_clips[0]
     logo_path = root / "assets" / "logo.png"
+    wm_flag = os.environ.get("ENABLE_WATERMARK", "true").strip().lower() not in ("0", "false", "no", "off")
     final_mp4 = out_dir / f"final_{episode_dir.name}.mp4"
 
-    # Zero burned-in captions! Only subtle bottom-right PNG logo watermark + mastered dry audio
-    if logo_path.exists():
+    if wm_flag and logo_path.exists():
         fc = (
             f"[1:v]scale=110:-1,format=rgba,colorchannelmixer=aa=0.82[wm];"
             f"[0:v][wm]overlay=W-w-30:H-h-30[vfinal]"
@@ -185,7 +206,7 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
             "-i", str(master_wav),
             "-filter_complex", fc,
             "-map", "[vfinal]", "-map", "2:a",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
             "-movflags", "+faststart",
             "-shortest",
@@ -197,14 +218,14 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
             "-i", str(merged_video),
             "-i", str(master_wav),
             "-map", "0:v", "-map", "1:a",
-            "-c:v", "copy",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
             "-movflags", "+faststart",
             "-shortest",
             str(final_mp4),
         ]
 
-    print("[ASM] Applying bottom-right logo watermark & muxing mastered narration...", flush=True)
+    print(f"[ASM] Final encode (watermark={wm_flag and logo_path.exists()}) & muxing mastered narration...", flush=True)
     run_cmd(cmd, label="final_mux")
     print(f"[ASM] Done! {final_mp4} ({final_mp4.stat().st_size // (1024 * 1024)} MB)", flush=True)
     return final_mp4

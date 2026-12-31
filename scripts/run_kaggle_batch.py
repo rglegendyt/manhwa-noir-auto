@@ -1,4 +1,4 @@
-"""Trigger private Kaggle T4 x2 kernel (SDXL 1344x768 noir art + svara-tts-v1 Hindi voice), poll, and extract bundle."""
+"""Trigger private Kaggle T4 x2 kernel (full-color SDXL manhwa art + svara-tts-v1 Hindi voice), poll, and extract bundle."""
 import argparse
 import base64
 import hashlib
@@ -17,6 +17,12 @@ def run(cmd: list[str]) -> str:
         detail = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()
         raise RuntimeError(f"Command failed: {' '.join(cmd)}\n{detail}")
     return res.stdout.strip()
+
+
+def clean_tags(text: str) -> str:
+    s = re.sub(r"[\[\]{}]", " ", str(text or ""))
+    s = re.sub(r"\s*,\s*,+", ", ", s)
+    return re.sub(r"\s+", " ", s).strip(" ,.")
 
 
 def main() -> None:
@@ -50,39 +56,32 @@ def main() -> None:
     nb = json.loads((root / "kaggle_t4x2_generate.ipynb").read_text(encoding="utf-8"))
 
     ep_data = json.loads((ep_dir / "episode.json").read_text(encoding="utf-8"))
-    char_sheet = ep_data.get("characters") or {}
-    base_seed = int(ep_data.get("base_seed") or int(hashlib.sha256(args.episode.encode("utf-8")).hexdigest()[:8], 16) % 2147480000)
+    base_seed = int(
+        ep_data.get("base_seed")
+        or int(hashlib.sha256(args.episode.encode("utf-8")).hexdigest()[:8], 16) % 2147480000
+    )
 
+    # Clean visual tags without injecting square brackets (Compel treats [] as special syntax)
+    if isinstance(ep_data.get("characters"), dict):
+        ep_data["characters"] = {k: clean_tags(v) for k, v in ep_data["characters"].items()}
+    ep_data["thumbnail_prompt"] = clean_tags(ep_data.get("thumbnail_prompt", ""))
     for sc in ep_data.get("scenes", []):
-        keys = sc.get("characters") or []
-        locks = [f"{k}: {char_sheet[k]}" for k in keys if k in char_sheet]
-        raw_p = str(sc.get("image_prompt", "")).strip()
-        if locks and "[CHARACTER LOCK:" not in raw_p:
-            sc["image_prompt"] = f"{raw_p}. [CHARACTER LOCK: {'; '.join(locks)}]"
+        sc["image_prompt"] = clean_tags(sc.get("image_prompt", ""))
         sc.setdefault("seed", base_seed + int(sc.get("id", 0)) * 31)
 
+    # Default to native Illustrious-XL Korean manhwa checkpoint (no mismatched SDXL-1.0 LoRA)
     ep_data["sdxl_model"] = (
-        os.environ.get("SDXL_MODEL", "OnomaAIResearch/Illustrious-xl-early-release-v0").strip()
-        or "OnomaAIResearch/Illustrious-xl-early-release-v0"
+        os.environ.get("SDXL_MODEL", "John6666/mam-max-manhwa-v1-sdxl").strip()
+        or "John6666/mam-max-manhwa-v1-sdxl"
     )
     raw_lora = os.environ.get("SDXL_LORA", "").strip()
-    if raw_lora.lower() == "none":
+    if not raw_lora or raw_lora.lower() == "none":
         ep_data["sdxl_lora"] = ""
-    elif raw_lora:
-        ep_data["sdxl_lora"] = raw_lora
     else:
-        ep_data["sdxl_lora"] = "Muapi/manhwa-artstyle-webtoon-lora"
-    ep_data["sdxl_lora_weight"] = os.environ.get("SDXL_LORA_WEIGHT", "").strip() or (
-        "manhwa-artstyle-webtoon-lora.safetensors"
-        if ep_data["sdxl_lora"] == "Muapi/manhwa-artstyle-webtoon-lora"
-        else ""
-    )
-    ep_data["sdxl_lora_scale"] = float(os.environ.get("SDXL_LORA_SCALE", "0.75").strip() or "0.75")
-    ep_data["sdxl_lora_trigger"] = os.environ.get("SDXL_LORA_TRIGGER", "").strip() or (
-        "manhwa-artstyle"
-        if ep_data["sdxl_lora"] == "Muapi/manhwa-artstyle-webtoon-lora"
-        else ""
-    )
+        ep_data["sdxl_lora"] = raw_lora
+    ep_data["sdxl_lora_weight"] = os.environ.get("SDXL_LORA_WEIGHT", "").strip()
+    ep_data["sdxl_lora_scale"] = float(os.environ.get("SDXL_LORA_SCALE", "0.70").strip() or "0.70")
+    ep_data["sdxl_lora_trigger"] = os.environ.get("SDXL_LORA_TRIGGER", "").strip()
     ep_data["tts_model"] = os.environ.get("SVARA_MODEL", "kenpath/svara-tts-v1").strip() or "kenpath/svara-tts-v1"
 
     ep_b64 = base64.b64encode(json.dumps(ep_data, ensure_ascii=False).encode("utf-8")).decode("ascii")
@@ -93,7 +92,7 @@ def main() -> None:
         "print('Embedded episode.json ready!')\n",
     ]
 
-    # Optional zero-shot voice clone reference (if user drops assets/voice_ref.wav + optional voice_ref.txt)
+    # Optional zero-shot voice clone reference (assets/voice_ref.wav + optional assets/voice_ref.txt)
     ref_wav = root / "assets" / "voice_ref.wav"
     ref_txt = root / "assets" / "voice_ref.txt"
     if ref_wav.exists() and ref_wav.stat().st_size < 4 * 1024 * 1024:
@@ -129,8 +128,20 @@ def main() -> None:
         "kernel_sources": [],
     }, indent=2), encoding="utf-8")
 
-    print(f"[KG] Pushing kernel {kernel_slug} (T4 x2: {ep_data['sdxl_model']} + {ep_data['tts_model']})...", flush=True)
-    push_out = run(["kaggle", "kernels", "push", "-p", str(stage_k)])
+    lora_label = ep_data["sdxl_lora"] or "none"
+    print(f"[KG] Pushing kernel {kernel_slug} (model={ep_data['sdxl_model']}, lora={lora_label}, tts={ep_data['tts_model']})...", flush=True)
+
+    push_out = ""
+    for attempt in range(1, 4):
+        try:
+            push_out = run(["kaggle", "kernels", "push", "-p", str(stage_k)])
+            break
+        except Exception as pe:
+            if attempt == 3:
+                raise
+            print(f"[KG] Push attempt {attempt}/3 failed ({pe}) — retrying in 45s...", flush=True)
+            time.sleep(45)
+
     print(f"[KG] {push_out}", flush=True)
     m_slug = re.search(r"kaggle\.com/code/([^/\s]+/[^/\s]+)", push_out)
     if m_slug:
@@ -152,7 +163,7 @@ def main() -> None:
             try:
                 run(["kaggle", "kernels", "output", kernel_slug, "-p", str(err_dir)])
                 for lf in err_dir.glob("*.log"):
-                    print(f"[KG LOG {lf.name}]\n" + "\n".join(lf.read_text(errors="replace").splitlines()[-50:]), flush=True)
+                    print(f"[KG LOG {lf.name}]\n" + "\n".join(lf.read_text(errors="replace").splitlines()[-60:]), flush=True)
             except Exception:
                 pass
             raise RuntimeError(f"Kaggle kernel failed: {status_out}")
@@ -178,7 +189,6 @@ def main() -> None:
                 (img_dir / name).write_bytes(zf.read(member))
                 n_img += 1
             elif name == "thumbnail_bg.png":
-                # Always overwrite so thumbnails are strictly unique per episode
                 (img_dir / name).write_bytes(zf.read(member))
                 has_thumb = True
             elif name.startswith("scene_") and name.endswith(".wav"):

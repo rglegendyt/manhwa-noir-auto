@@ -1,4 +1,4 @@
-"""Generate standalone first-person Hinglish noir thriller episode.json via Gemini."""
+"""Generate standalone first-person Hinglish thriller episode.json via Gemini."""
 import argparse
 import hashlib
 import json
@@ -39,17 +39,23 @@ TWISTS = [
 ]
 
 SETTINGS = [
-    "rain-soaked neon city streets outside a dark marble memorial hall with black Maybach cars",
-    "wood-paneled luxury underworld council room lit by warm golden chandeliers and cigarette smoke",
-    "glass skyscraper corporate boardroom overlooking midnight rainstorms and slate-gray skyline",
-    "dimly lit basement interrogation room with a single warm amber hanging lamp and heavy shadows",
-    "grand hotel banquet hall with chandeliers contrasting against cold stormy windows outside",
-    "quiet rain-drenched luxury mansion driveway lined with black-suited bodyguards holding umbrellas",
+    "rain-soaked neon city streets outside a dark marble memorial hall with black Maybach cars and cyan/amber reflections",
+    "rich mahogany wood-paneled luxury underworld council room lit by warm golden chandeliers and blue night windows",
+    "glass skyscraper corporate boardroom overlooking midnight rainstorms, cyan neon skyline, and warm amber desk lamps",
+    "luxury basement interrogation room with a warm golden hanging lamp, dark navy shadows, and crimson accents",
+    "grand hotel banquet hall with glowing gold chandeliers contrasting against deep cobalt stormy windows outside",
+    "rain-drenched luxury mansion driveway with warm amber gate lamps, blue neon rain, and suited guards holding black umbrellas",
 ]
 
-# Avoid sci-fi / non-noir tropes
+# Avoid sci-fi / non-grounded tropes in titles
 BANNED_TITLE_WORDS = re.compile(
     r"\b(orbital|satellite|alien|zombie|apocalypse|laser|spaceship|dragon|demon|elf)\b",
+    re.I,
+)
+
+# Remove words that pull SDXL/Illustrious toward B&W manga or rough sketches
+BANNED_VISUAL_TERMS = re.compile(
+    r"\b(noir|monochrome|greyscale|grayscale|black and white|b&w|sketch|rough sketch|lineart|line art|ink drawing|pencil drawing|charcoal|screentone|manga|slate gray|slate grey|colorless|desaturated|sepia)\b",
     re.I,
 )
 
@@ -76,10 +82,26 @@ def load_past_titles(path: Path) -> list[str]:
         return []
 
 
+def clean_narration(text: str) -> str:
+    s = str(text or "")
+    s = re.sub(r"[*_`#\[\]{}]", "", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def clean_visual_tags(text: str) -> str:
+    s = str(text or "")
+    s = re.sub(r"[\[\]{}]", " ", s)
+    s = BANNED_VISUAL_TERMS.sub("", s)
+    s = re.sub(r"\s*,\s*,+", ", ", s)
+    s = re.sub(r"\s+", " ", s).strip(" ,.")
+    return s
+
+
 def build_prompt(episode_id: str, idea: str, past_titles: list[str]) -> str:
     avoid = "\n".join(f"- {t}" for t in past_titles[-12:]) or "- (none yet)"
     return f"""
-You are a top Hindi noir thriller audio-drama writer crafting an original standalone YouTube story inspired by high-retention Korean thriller manhwa (mistaken identity, calm psychological bluffing, betrayal -> cold revenge, secret billionaire/underworld chairman).
+You are a top Hindi dark-thriller audio-drama writer crafting an original standalone YouTube story inspired by high-retention FULL-COLOR Korean thriller manhwa / webtoons (mistaken identity, calm psychological bluffing, betrayal -> cold revenge, secret billionaire/underworld chairman).
 
 Episode ID: {episode_id}
 Concept: {idea}
@@ -89,18 +111,24 @@ Avoid repeating these recent titles/plots:
 
 STRICT STORY & FORMAT RULES:
 1. **100% standalone complete story** (NO "Part 1", NO "Part 2", NO cliffhanger sequel begging). Deliver a sharp, satisfying ending with a final chilling twist/payoff.
-2. **First-person solo male narrator ("मैं")** telling the story in calm, cold, gripping **conversational Hinglish**: write Hindi grammar and spoken words in clean **Devanagari Hindi**, while keeping natural English nouns in standard English spelling (e.g., `underworld boss`, `Maybach`, `contract`, `funeral`, `forensic lab`, `boardroom`, `audit`, `chairman`). Indic TTS models pronounce Devanagari Hindi accurately while keeping English nouns sharp.
+2. **First-person solo male narrator ("मैं")** telling the story in calm, cold, gripping **conversational Hinglish**: write Hindi grammar and spoken words in clean **Devanagari Hindi**, while keeping natural English nouns in standard English spelling (e.g., `underworld boss`, `Maybach`, `contract`, `funeral`, `forensic lab`, `boardroom`, `audit`, `chairman`). Indic TTS models pronounce Devanagari Hindi accurately while keeping English nouns sharp. Keep narration free of emojis, asterisks, or brackets.
 3. **Scene pacing:** Generate **EXACTLY 72 to 80 scenes**. Each scene's `narration` MUST be **22 to 28 words** (~9-11 seconds spoken at a calm 140-155 WPM baritone pace). Target ~11-13 minutes total runtime!
 4. **Dramatic pauses:** Set `pause_after_s` to `0.55` to `0.85` right before major plot twists, internal monologues, or chilling quotes; use `0.20` to `0.32` for normal flow.
 5. **Solo narrator delivery (`delivery` field):** Allowed values ONLY:
-   - `"calm"` (default — ~80% of scenes, cold composed noir baritone)
+   - `"calm"` (default — ~80% of scenes, cold composed baritone)
    - `"whisper"` (secret revelations, eerie inner monologue, tense close-ups)
    - `"tension"` (danger, bluffing under pressure, standoff)
    - `"shout"` (RARE — maximum 1 or 2 peak climax scenes in the entire episode!)
 6. **Title rules:** English curiosity-gap title ending with `| (Hindi)` (<= 95 chars). **ZERO character names** in titles or thumbnail labels! Use universal roles (`He`, `Boss`, `Mafia`, `Driver`, `Fiancée`, `Chairman`, `Guards`, `Sister`, `Billionaire`). Include a concrete number/money/stakes + status reversal.
-7. **Thumbnail rules:** Describe ONE unified high-contrast 16:9 dark thriller scene with 2-3 interacting characters (never a split panel, never empty scenery!). Also return 2 short uppercase brush-label callouts (`label_left`, `label_right`, 1-2 words each, e.g. `REAL MAFIA` / `FAKE BOSS`).
-8. **Visual prompt rules:** Every `image_prompt` MUST describe a single unified 16:9 Korean thriller manhwa frame with **moody noir lighting** (deep blacks, slate grays, cold rainy blues outdoors vs warm amber/gold indoor chandeliers), specific camera framing, facial acting (sweat drops, cold smirk, wide-eyed panic, tense gaze), and atmospheric rain/smoke/rim light baked into the art. NEVER mention text, captions, speech bubbles, split screen, or comic panels.
-9. **NO sci-fi / doomsday / fantasy slop:** NO orbital strikes, NO aliens, NO zombies, NO monsters, NO "eradicate humanity". Grounded urban thriller / corporate revenge / underworld bluff only!
+7. **Visual tag rules (CRITICAL — for SDXL / Illustrious-XL full-color Korean manhwa):**
+   - Write every `image_prompt`, `thumbnail_prompt`, and `characters` entry as **concise, comma-separated Danbooru-style visual tags**, NOT prose sentences!
+   - **Always start `image_prompt` with the subject count**: `1boy, solo`, `1girl, solo`, `2boys`, `1boy, 1girl`, `multiple boys`, or `no humans` (for object close-ups like rings, envelopes, cars, watches).
+   - **NEVER put proper character names** (like `Vikas`, `Riya`, `Arjun`) inside `image_prompt` or `thumbnail_prompt`! Describe them visually instead (`older man in charcoal suit`, `young woman in red dress`, `young man in black turtleneck`).
+   - **ALWAYS include rich explicit COLORS and LIGHTING** in every single `image_prompt`: warm golden amber chandelier, cobalt blue night sky, cyan neon reflections, crimson tie/accents, rich mahogany wood desk, emerald glass windows, warm natural skin tones, deep navy shadows!
+   - **STRICTLY BANNED words inside `image_prompt`, `thumbnail_prompt`, and `characters`:** `noir`, `monochrome`, `greyscale`, `grayscale`, `black and white`, `slate gray`, `sketch`, `lineart`, `manga`, `screentone`, `text`, `caption`, `speech bubble`, `split screen`, `multiple panels`, `comic grid`.
+   - Set `characters` array on each scene ONLY to keys (`"mc"`, `"rival"`, `"ally"`) actually visible in that shot (use `[]` for `no humans` close-ups or side characters like a sister/guards!).
+8. **Thumbnail rules:** Describe ONE unified FULL-COLOR 16:9 Korean manhwa confrontation scene with 2 contrasting characters (e.g., left: older panicked sweating businessman in dark navy suit; right: calm handsome young black-haired man in black turtleneck smirking coldly across a glossy mahogany table), glowing warm amber chandelier + blue rainy skyline window behind them, flying papers, sharp eyes, rich colors. Also return 2 short uppercase callout labels (`left`, `right`, 1–2 words each) + optional `accent`.
+9. **NO sci-fi / doomsday / fantasy slop:** Grounded urban thriller / corporate revenge / underworld bluff only!
 
 Return STRICT valid JSON only (no markdown fences):
 {{
@@ -113,32 +141,42 @@ Return STRICT valid JSON only (no markdown fences):
     "Variant 3 <= 92 chars | (Hindi)"
   ],
   "thumbnail_labels": {{
-    "left": "REAL MAFIA",
-    "right": "FAKE BOSS",
-    "accent": "BOSS LADY"
+    "left": "FAKE BOSS",
+    "right": "TRUE OWNER",
+    "accent": "COLD REVENGE"
   }},
-  "thumbnail_prompt": "One unified dramatic 16:9 dark thriller Korean manhwa scene: detailed wood-paneled luxury hall with warm golden chandelier lighting and deep shadows, left side shows a panicked suited older boss sweating and leaning back in shock, right side shows a calm handsome black-haired young man in black turtleneck and long black wool coat smirking coldly across the table/couch, intense eye contact and dramatic rim lighting, subtle gun smoke or rain outside dark windows, single scene, zero text",
+  "thumbnail_prompt": "2boys, luxury corporate boardroom, floor-to-ceiling glass window, rainy midnight city skyline, cyan and magenta neon lights, warm golden chandelier overhead, mahogany conference table, flying white papers, left side panicked sweating older businessman in dark navy suit and red tie leaning back shocked, right side calm handsome young man with messy black hair in black turtleneck and tailored long coat sitting with cold smirk, intense eye contact, full color, vibrant lighting, dramatic contrast",
   "description": "Short gripping Hinglish + English YouTube description with hook lines and hashtags (no spoilers)",
-  "tags": ["manhwa hindi", "hindi story", "manhwa noir", "thriller story hindi", "webtoon hindi", "revenge manhwa"],
+  "tags": ["manhwa hindi", "hindi story", "manhwa explained in hindi", "thriller story hindi", "webtoon hindi", "revenge manhwa"],
   "fps": 30,
   "width": 1920,
   "height": 1080,
   "ambient_volume": 0.015,
   "characters": {{
-    "mc": "handsome East Asian man in mid-20s, sharp dark eyes, messy swept black hair, calm cold expression, black turtleneck sweater under tailored long black wool coat",
-    "rival": "intimidating older man in late-40s, slicked-back graying black hair, sharp angular face, dark charcoal double-breasted suit, tense expression",
-    "ally": "composed young woman in mid-20s, sleek black hair tied low with subtle pin, tailored dark coat, sharp calculating gaze"
+    "mc": "1boy, handsome East Asian man, mid-20s, sharp dark eyes, messy swept black hair, calm cold expression, pale warm skin, black turtleneck sweater, tailored long black wool coat",
+    "rival": "older man, late-40s, slicked-back graying hair, sharp angular face, dark navy double-breasted suit, burgundy silk tie, arrogant tense expression",
+    "ally": "1girl, composed young woman, mid-20s, sleek black hair tied low, gold hairpin, tailored camel trench coat over black dress, sharp calculating eyes"
   }},
   "scenes": [
     {{
       "id": 1,
-      "chapter": "The Mistake",
+      "chapter": "The Cold Summons",
       "delivery": "calm",
       "mood": "tension",
       "pause_after_s": 0.55,
       "characters": ["mc"],
-      "narration": "सिर्फ पाँच सौ रुपये के लिए मैं एक dark rain-soaked memorial hall के दरवाज़े तक पहुँचा था... लेकिन आज मेरी किस्मत बदल गई।",
-      "image_prompt": "medium wide shot, rain-soaked midnight street outside a grand dark stone memorial hall, black Maybach sedans reflecting cold slate-blue streetlights, lone man in long black wool coat holding a cheap wet envelope under dark awning, moody rim light, baked-in rain streaks"
+      "narration": "सिर्फ पाँच सौ रुपये के लिए मैं एक बारिश से भीगी skyscraper के boardroom में पहुँचा था... लेकिन आज मेरी किस्मत बदल गई।",
+      "image_prompt": "1boy, solo, wide shot, back view, standing in vast luxury glass boardroom, floor-to-ceiling windows, heavy rain droplets on glass, glowing blue and gold city skyline at night, polished mahogany floor reflecting amber ceiling lights, dramatic rim light, deep navy shadows, full color"
+    }},
+    {{
+      "id": 2,
+      "chapter": "The Cold Summons",
+      "delivery": "calm",
+      "mood": "tension",
+      "pause_after_s": 0.45,
+      "characters": [],
+      "narration": "फर्श पर वह सस्ता सफेद envelope पड़ा था जिसमें मेरी आखिरी salary के पाँच सौ रुपये रखे थे।",
+      "image_prompt": "no humans, close-up, worn brown leather shoes beside crumpled white paper envelope on glossy dark marble floor, warm golden lamp reflection, cold blue window light, rain outside, sharp focus, rich contrast, full color"
     }}
   ]
 }}
@@ -159,7 +197,6 @@ def call_gemini(prompt: str) -> dict:
     if env_models:
         models = [m.strip() for m in env_models.split(",") if m.strip()]
     else:
-        # Order fast, reliable v1beta models first; keep gemini-3.8-flash as last fallback
         models = [
             "gemini-3-flash-preview",
             "gemini-3.5-flash-lite",
@@ -226,7 +263,7 @@ def main() -> None:
         setting = rng.choice(SETTINGS)
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         idea = (
-            f"Original standalone noir thriller ({today}, seed {rng.randint(10000, 99999)}). "
+            f"Original standalone dark thriller ({today}, seed {rng.randint(10000, 99999)}). "
             f"Archetype: {genre}. Setting: {setting}. Core hook: A calm, broke underdog protagonist ends up {twist}. "
             f"Build escalating tension, sharp psychological bluffing, cold internal monologue, and a killer finale twist."
         )
@@ -244,6 +281,11 @@ def main() -> None:
     salt = f"{args.episode}|{rng.randint(1, 999999)}|{data.get('story_title', '')}"
     base_seed = int(hashlib.sha256(salt.encode("utf-8")).hexdigest()[:8], 16) % 2147480000
     data["base_seed"] = base_seed
+
+    # Clean character visual tags & thumbnail prompt
+    if isinstance(data.get("characters"), dict):
+        data["characters"] = {k: clean_visual_tags(v) for k, v in data["characters"].items()}
+    data["thumbnail_prompt"] = clean_visual_tags(data.get("thumbnail_prompt", ""))
 
     raw_titles = [
         t for t in [*(data.get("title_variants") or []), data.get("episode_title", "")]
@@ -279,8 +321,8 @@ def main() -> None:
             if shouts > 2:
                 deliv = "tension"
         sc["delivery"] = deliv
-        sc["narration"] = str(sc.get("narration", "")).strip()
-        sc["image_prompt"] = str(sc.get("image_prompt", "")).strip()
+        sc["narration"] = clean_narration(sc.get("narration", ""))
+        sc["image_prompt"] = clean_visual_tags(sc.get("image_prompt", ""))
 
     ep_dir = root / "episodes" / args.episode
     ep_dir.mkdir(parents=True, exist_ok=True)

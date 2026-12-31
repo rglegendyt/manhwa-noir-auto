@@ -1,4 +1,4 @@
-"""Upload rendered episode MP4s/thumbnails/captions/metadata to Google Drive (<root-folder>/<label>)."""
+"""Upload rendered episode MP4s/thumbnails/captions/upload pack/metadata to Google Drive (<root-folder>/<label>)."""
 import argparse
 import json
 import os
@@ -16,6 +16,7 @@ MIME_MAP = {
     ".png": "image/png",
     ".json": "application/json",
     ".srt": "text/plain",
+    ".txt": "text/plain",
 }
 
 
@@ -48,6 +49,7 @@ def collect_files(episode: str = "") -> list[Path]:
     for pat in (
         f"{base}/output/final_*.mp4",
         f"{base}/output/thumb_*.jpg",
+        f"{base}/output/upload_pack.txt",
         f"{base}/audio/captions.srt",
         f"{base}/episode.json",
     ):

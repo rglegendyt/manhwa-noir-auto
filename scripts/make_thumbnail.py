@@ -1,4 +1,4 @@
-"""Generate high-contrast noir manhwa thumbnails (1280x720) with brush-stroke labels, curved SVG arrows & HINDI tag."""
+"""Generate high-contrast full-color manhwa thumbnails (1280x720) with clean corner labels & HINDI badge (no eye-blocking arrows)."""
 import argparse
 import base64
 import html
@@ -39,45 +39,47 @@ def build_html(img_path: Path, left_lbl: str, right_lbl: str, accent_lbl: str = 
   .hero {{
     position: absolute; inset: 0; width: 100%; height: 100%;
     object-fit: cover; object-position: 50% 25%;
-    filter: contrast(1.16) saturate(1.12) brightness(0.98);
+    filter: contrast(1.12) saturate(1.22) brightness(1.02);
   }}
   .vig {{
     position: absolute; inset: 0;
-    background: radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 44%, rgba(4,6,10,0.62) 100%);
+    background: radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 52%, rgba(4,6,10,0.48) 100%);
   }}
   .label-left {{
-    position: absolute; left: 265px; top: 34px;
+    position: absolute; left: 32px; top: 26px;
     font-family: "Permanent Marker", "Anton", "DejaVu Sans", sans-serif;
-    font-size: 62px; line-height: 0.94; text-align: center;
-    transform: rotate(-5deg);
-    padding: 10px 22px;
-    background: rgba(10, 8, 10, 0.72);
+    font-size: 58px; line-height: 0.94; text-align: center;
+    transform: rotate(-4deg);
+    padding: 8px 20px;
+    background: rgba(8, 10, 14, 0.78);
+    border: 3px solid rgba(255, 255, 255, 0.14);
     border-radius: 10px;
     box-shadow: 0 8px 24px rgba(0,0,0,0.75);
     -webkit-text-stroke: 3px #0a0a0c;
     paint-order: stroke fill;
   }}
   .w-white {{ color: #ffffff; }}
-  .w-red {{ color: #ff2b3a; text-shadow: 0 0 18px rgba(255,43,58,0.55); }}
+  .w-red {{ color: #ff3040; text-shadow: 0 0 18px rgba(255,48,64,0.55); }}
   .w-gold {{ color: #ffd447; text-shadow: 0 0 18px rgba(255,212,71,0.45); }}
   .label-right {{
-    position: absolute; right: 175px; bottom: 52px;
+    position: absolute; right: 32px; bottom: 28px;
     font-family: "Permanent Marker", "Anton", "DejaVu Sans", sans-serif;
     font-size: 56px; line-height: 0.94; text-align: center;
-    transform: rotate(-3deg);
+    transform: rotate(-2deg);
     padding: 8px 20px;
-    background: rgba(10, 8, 10, 0.72);
+    background: rgba(8, 10, 14, 0.78);
+    border: 3px solid rgba(255, 212, 71, 0.25);
     border-radius: 10px;
     box-shadow: 0 8px 24px rgba(0,0,0,0.75);
     -webkit-text-stroke: 3px #0a0a0c;
     paint-order: stroke fill;
   }}
   .label-accent {{
-    position: absolute; right: 36px; top: 38px;
+    position: absolute; right: 32px; top: 28px;
     font-family: "Permanent Marker", "Anton", "DejaVu Sans", sans-serif;
     font-size: 36px; line-height: 0.98; text-align: center;
     color: #ffffff;
-    transform: rotate(-4deg);
+    transform: rotate(3deg);
     padding: 8px 18px;
     background: linear-gradient(135deg, #e01c26, #9e0b14);
     border: 3px solid #12080a;
@@ -85,9 +87,9 @@ def build_html(img_path: Path, left_lbl: str, right_lbl: str, accent_lbl: str = 
     box-shadow: 0 6px 18px rgba(0,0,0,0.8);
   }}
   .hindi-badge {{
-    position: absolute; left: 26px; bottom: 24px;
+    position: absolute; left: 28px; bottom: 26px;
     font-family: "Permanent Marker", "Anton", "DejaVu Sans", sans-serif;
-    font-size: 56px; letter-spacing: 2px; color: #ffffff;
+    font-size: 54px; letter-spacing: 2px; color: #ffffff;
     padding: 4px 26px 8px 24px;
     background: linear-gradient(135deg, #e61e2b, #a80d18);
     transform: rotate(-3deg) skewX(-6deg);
@@ -97,23 +99,12 @@ def build_html(img_path: Path, left_lbl: str, right_lbl: str, accent_lbl: str = 
     -webkit-text-stroke: 2px #0e0708;
     paint-order: stroke fill;
   }}
-  .arrows {{ position: absolute; inset: 0; pointer-events: none; }}
 </style>
 </head>
 <body>
 <div class="stage">
   <img class="hero" src="{uri}" />
   <div class="vig"></div>
-  <svg class="arrows" viewBox="0 0 1280 720" width="1280" height="720">
-    <!-- Red curved arrow pointing down-left toward rival -->
-    <path d="M 380 185 Q 375 245 315 270" fill="none" stroke="#110708" stroke-width="20" stroke-linecap="round"/>
-    <path d="M 380 185 Q 375 245 315 270" fill="none" stroke="#ff2b3a" stroke-width="11" stroke-linecap="round"/>
-    <polygon points="300,275 338,242 344,284" fill="#ff2b3a" stroke="#110708" stroke-width="4"/>
-    <!-- Gold curved arrow pointing up toward protagonist -->
-    <path d="M 940 530 Q 950 470 915 432" fill="none" stroke="#110708" stroke-width="18" stroke-linecap="round"/>
-    <path d="M 940 530 Q 950 470 915 432" fill="none" stroke="#ffd447" stroke-width="10" stroke-linecap="round"/>
-    <polygon points="902,418 942,428 914,458" fill="#ffd447" stroke="#110708" stroke-width="4"/>
-  </svg>
   <div class="label-left">{l_html}</div>
   <div class="label-right">{r_html}</div>
   {acc_html}
@@ -125,22 +116,24 @@ def build_html(img_path: Path, left_lbl: str, right_lbl: str, accent_lbl: str = 
 
 def pillow_fallback(img_path: Path, left_lbl: str, right_lbl: str, out_path: Path) -> None:
     im = Image.open(img_path).convert("RGB").resize((1280, 720), Image.Resampling.LANCZOS)
-    im = ImageEnhance.Contrast(im).enhance(1.16)
-    im = ImageEnhance.Color(im).enhance(1.12)
+    im = ImageEnhance.Contrast(im).enhance(1.12)
+    im = ImageEnhance.Color(im).enhance(1.22)
     draw = ImageDraw.Draw(im)
     f_big = None
     f_badge = None
     for c in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/system/fonts/Roboto-Bold.ttf"):
         if Path(c).exists():
-            f_big = ImageFont.truetype(c, 58)
-            f_badge = ImageFont.truetype(c, 50)
+            f_big = ImageFont.truetype(c, 54)
+            f_badge = ImageFont.truetype(c, 48)
             break
     f_big = f_big or ImageFont.load_default()
     f_badge = f_badge or ImageFont.load_default()
-    draw.text((270, 42), left_lbl.upper(), font=f_big, fill=(255, 48, 60), stroke_width=5, stroke_fill=(10, 10, 12))
-    draw.text((760, 560), right_lbl.upper(), font=f_big, fill=(255, 212, 71), stroke_width=5, stroke_fill=(10, 10, 12))
-    draw.rectangle([(24, 622), (242, 696)], fill=(214, 24, 34), outline=(15, 10, 12), width=4)
-    draw.text((48, 632), "HINDI", font=f_badge, fill=(255, 255, 255), stroke_width=2, stroke_fill=(10, 10, 12))
+    draw.text((34, 28), left_lbl.upper(), font=f_big, fill=(255, 48, 60), stroke_width=5, stroke_fill=(10, 10, 12))
+    rbox = draw.textbbox((0, 0), right_lbl.upper(), font=f_big)
+    rw = rbox[2] - rbox[0]
+    draw.text((1280 - rw - 36, 620), right_lbl.upper(), font=f_big, fill=(255, 212, 71), stroke_width=5, stroke_fill=(10, 10, 12))
+    draw.rectangle([(26, 622), (242, 694)], fill=(214, 24, 34), outline=(15, 10, 12), width=4)
+    draw.text((50, 632), "HINDI", font=f_badge, fill=(255, 255, 255), stroke_width=2, stroke_fill=(10, 10, 12))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     im.save(out_path, "JPEG", quality=93, optimize=True)
 
@@ -179,8 +172,8 @@ def main() -> None:
     ep_dir = root / "episodes" / args.episode
     data = json.loads((ep_dir / "episode.json").read_text(encoding="utf-8"))
     labels = data.get("thumbnail_labels") or {}
-    left_lbl = str(labels.get("left") or "REAL BOSS")
-    right_lbl = str(labels.get("right") or "FAKE HEIR")
+    left_lbl = str(labels.get("left") or "FAKE BOSS")
+    right_lbl = str(labels.get("right") or "TRUE OWNER")
     accent_lbl = str(labels.get("accent") or "")
 
     bg = ep_dir / "images" / "thumbnail_bg.png"

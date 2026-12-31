@@ -104,10 +104,11 @@ jobs:
             playwright install chromium
           fi
 
-      - name: Generate standalone Hinglish noir script
+      - name: Generate standalone Hinglish thriller script
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_BACKUP: ${{ secrets.GEMINI_API_KEY_BACKUP }}
+          GEMINI_SCRIPT_MODELS: ${{ vars.GEMINI_SCRIPT_MODELS }}
           INPUT_EP: ${{ github.event.inputs.episode_id }}
           INPUT_IDEA: ${{ github.event.inputs.idea }}
         run: |
@@ -118,7 +119,7 @@ jobs:
           echo "EP=$EP" >> "$GITHUB_ENV"
           python scripts/01_generate_script.py --episode "$EP" --idea "$INPUT_IDEA"
 
-      - name: Generate SDXL 1344x768 noir art + svara-tts-v1 Hindi voice on Kaggle T4 x2
+      - name: Generate full-color SDXL 1344x768 manhwa art + svara-tts-v1 Hindi voice on Kaggle T4 x2
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
@@ -133,21 +134,57 @@ jobs:
       - name: Master voice & assemble 1080p30 crossfaded MP4 (no burned-in captions)
         env:
           CHANNEL_NAME: ${{ vars.CHANNEL_NAME }}
+          ENABLE_WATERMARK: ${{ vars.ENABLE_WATERMARK }}
         run: python scripts/run_episode.py --episode "$EP" --fade 0.9
 
-      - name: Generate noir brush-label thumbnail
+      - name: Generate clean corner-label thumbnail
         run: python scripts/make_thumbnail.py --episode "$EP" --out "episodes/${EP}/output/thumb_hi.jpg"
 
-      - name: Prepare episode summary
+      - name: Prepare episode summary & upload pack
         run: |
-          TITLE=$(python -c "import json, os; ep=os.environ['EP']; print(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8'))['episode_title'])")
-          MODE="Google Drive only"
-          if [ "$UPLOAD_TO_YOUTUBE" = "true" ]; then
-            MODE="YouTube"
-          fi
-          echo "- **Episode:** ${EP}" > summary_links.md
-          echo "- **Title:** ${TITLE}" >> summary_links.md
-          echo "- **Upload Mode:** ${MODE}" >> summary_links.md
+          python - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          from youtube_extras import build_chapters_text
+
+          ep = os.environ["EP"]
+          ep_json = Path(f"episodes/{ep}/episode.json")
+          tl_json = Path(f"episodes/{ep}/audio/timeline.json")
+          data = json.loads(ep_json.read_text(encoding="utf-8"))
+          title = data.get("episode_title", "")
+          alts = [v for v in (data.get("title_variants") or []) if v != title]
+          desc = data.get("description", "").strip()
+          chapters = build_chapters_text(ep_json, tl_json if tl_json.exists() else None)
+          tags = ", ".join(data.get("tags") or [])
+          mode = "YouTube" if os.environ.get("UPLOAD_TO_YOUTUBE") == "true" else "Google Drive only"
+
+          pack_lines = [
+              f"EPISODE: {ep}",
+              "",
+              "=== TITLE ===",
+              title,
+              "",
+              "=== ALTERNATE TITLES ===",
+              *alts,
+              "",
+              "=== DESCRIPTION ===",
+              desc,
+          ]
+          if chapters and "00:00" not in desc:
+              pack_lines += ["", chapters]
+          pack_lines += ["", "=== TAGS ===", tags, ""]
+
+          out_pack = Path(f"episodes/{ep}/output/upload_pack.txt")
+          out_pack.parent.mkdir(parents=True, exist_ok=True)
+          out_pack.write_text("\n".join(pack_lines), encoding="utf-8")
+
+          Path("summary_links.md").write_text(
+              f"- **Episode:** {ep}\n- **Title:** {title}\n- **Upload Mode:** {mode}\n",
+              encoding="utf-8",
+          )
+          print(f"[PACK] Wrote {out_pack}")
+          PY
 
       - name: Upload to Google Drive (Drive-only mode)
         if: env.UPLOAD_TO_YOUTUBE != 'true'
@@ -174,8 +211,8 @@ jobs:
           mkdir -p secrets
           printf '%s' "$YT_TOKEN_HI" > secrets/yt_token_hi.json
           TITLE=$(python -c "import json, os; ep=os.environ['EP']; print(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8'))['episode_title'])")
-          DESC=$(python -c "import json, os; ep=os.environ['EP']; print(json.load(open(f'episodes/{ep}/episode.json'))['description'])")
-          TAGS=$(python -c "import json, os; ep=os.environ['EP']; print(','.join(json.load(open(f'episodes/{ep}/episode.json')).get('tags', [])))")
+          DESC=$(python -c "import json, os; ep=os.environ['EP']; print(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8'))['description'])")
+          TAGS=$(python -c "import json, os; ep=os.environ['EP']; print(','.join(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8')).get('tags', [])))")
           PL="${PLAYLIST_NAME:-Dark Panel HI — Manhwa Thrillers}"
           OUT_LOG=$(python scripts/06_upload_youtube.py \
             --token secrets/yt_token_hi.json \
