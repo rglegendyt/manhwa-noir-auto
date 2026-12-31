@@ -18,7 +18,7 @@ FALLBACK_TAGS = [
     "audio story hindi", "korean manhwa hindi", "hindi story",
     "dark thriller hindi", "manhwa recap hindi", "storytelling hindi",
     "billionaire story hindi", "betrayal story hindi", "manhwa kahani",
-    "hindi kahaniya", "ceo revenge hindi", "थ्रिलर कहानी",
+    "hindi kahaniya", "ceo revenge hindi",
     "new manhwa 2026", "manhwa", "webtoon", "hindi", "thriller", "revenge",
 ]
 
@@ -34,7 +34,8 @@ def pack_tags(tags: list[str], max_chars: int = 485) -> list[str]:
     out, seen = [], set()
     for raw in [*(tags or []), *FALLBACK_TAGS]:
         t = re.sub(r"[<>]", "", str(raw)).strip()
-        if not t or t.lower() in seen or len(t) > 30:
+        # Keep Roman/English/Hinglish tags only (skip Devanagari / non-ASCII script tags)
+        if not t or not t.isascii() or t.lower() in seen or len(t) > 30:
             continue
         if _yt_tag_len(out + [t]) > max_chars:
             continue
@@ -47,7 +48,6 @@ def _tag_to_hashtag(tag: str) -> str:
     words = re.findall(r"[A-Za-z0-9]+", tag)
     if not words:
         return ""
-    # Skip generic-only tags so story slots highlight the specific plot trope
     if all(w.lower() in GENERIC_TAG_WORDS for w in words):
         return ""
     words = [w for w in words if w.lower() not in ("in", "the", "of", "and", "to", "a")]
