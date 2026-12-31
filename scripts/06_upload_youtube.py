@@ -1,8 +1,9 @@
-"""Upload rendered Hindi thriller episode MP4 + custom thumbnail + auto SEO description/chapters/smart hashtags/tags + soft SRT captions to YouTube."""
+"""Upload rendered Hindi thriller episode MP4 + custom thumbnail + auto SEO description/chapters/smart hashtags/Roman tags + Hinglish & English CC captions + enroll in title A/B optimizer."""
 import argparse
 import json
 import os
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 from google.auth.transport.requests import Request
@@ -118,13 +119,97 @@ def build_rich_description(
     ]
     if playlist_name:
         cta_lines.append(f"Binge more in playlist: {playlist_name}")
-    cta_lines.append("Turn on CC for Hinglish subtitles. Like & comment which twist hit hardest!")
+    cta_lines.append("Turn on CC for Hinglish or English subtitles. Like & comment which twist hit hardest!")
     parts.append("\n".join(cta_lines))
 
     parts.append("Note: Original fictional audio-visual story created for entertainment.")
     parts.append(" ".join(build_smart_hashtags(raw_tags, existing_tags)))
 
     return "\n\n".join(parts)[:5000]
+
+
+def register_title_test(tests_path: Path, video_id: str, initial_title: str, episode_json: str) -> None:
+    if not episode_json or not Path(episode_json).exists():
+        return
+    ep_data = json.loads(Path(episode_json).read_text(encoding="utf-8"))
+    raw_cands = [initial_title]
+    for rt in ep_data.get("ranked_titles") or []:
+        if isinstance(rt, dict) and rt.get("text"):
+            raw_cands.append(str(rt["text"]))
+        elif isinstance(rt, str):
+            raw_cands.append(rt)
+    raw_cands.extend(str(x) for x in (ep_data.get("title_variants") or []))
+
+    uniq, seen = [], set()
+    for c in raw_cands:
+        s = str(c or "").strip()
+        if not s:
+            continue
+        if "(hindi)" not in s.lower():
+            s = f"{s.rstrip(' |')} | (Hindi)"
+        s = s[:100]
+        if s.lower() not in seen:
+            seen.add(s.lower())
+            uniq.append(s)
+        if len(uniq) >= 3:
+            break
+
+    if len(uniq) < 2:
+        print("[TITLE-TEST] Skipping registration (< 2 distinct variants).", flush=True)
+        return
+
+    tests = []
+    if tests_path.exists():
+        try:
+            tests = json.loads(tests_path.read_text(encoding="utf-8"))
+        except Exception:
+            tests = []
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    variants = []
+    for i, t in enumerate(uniq):
+        variants.append({
+            "title": t,
+            "start_at": now_iso if i == 0 else None,
+            "start_views": 0 if i == 0 else None,
+            "views_gained": None,
+            "hours": None,
+            "vph": None,
+        })
+
+    tests = [x for x in tests if x.get("video_id") != video_id]
+    tests.append({
+        "video_id": video_id,
+        "episode_id": ep_data.get("episode_id", ""),
+        "published_at": now_iso,
+        "status": "testing",
+        "current_idx": 0,
+        "variants": variants,
+        "winner_title": None,
+    })
+    tests_path.write_text(json.dumps(tests[-30:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"[TITLE-TEST] Enrolled {video_id} with {len(variants)} title variants in {tests_path.name}.", flush=True)
+
+
+def upload_caption(yt, video_id: str, cap_path: Path, language: str, name: str) -> None:
+    if not cap_path.exists():
+        return
+    try:
+        yt.captions().insert(
+            part="snippet",
+            body={
+                "snippet": {
+                    "videoId": video_id,
+                    "language": language,
+                    "name": name,
+                    "isDraft": False,
+                }
+            },
+            media_body=MediaFileUpload(str(cap_path), mimetype="application/octet-stream", resumable=False),
+        ).execute()
+        print(f"[YT] Uploaded soft CC captions ({name}): {cap_path.name}", flush=True)
+    except Exception as e:
+        print(f"[YT] Captions ({name}) skipped: {e}", flush=True)
 
 
 def load_service(token_path: Path):
@@ -150,6 +235,8 @@ def main() -> None:
     parser.add_argument("--playlist", default="")
     parser.add_argument("--channel-name", default="")
     parser.add_argument("--captions", default="")
+    parser.add_argument("--captions-en", default="")
+    parser.add_argument("--title-tests", default="")
     args = parser.parse_args()
 
     yt = load_service(Path(args.token))
@@ -207,24 +294,13 @@ def main() -> None:
         except Exception as e:
             print(f"[YT] Playlist skipped: {e}", flush=True)
 
-    cap_p = Path(args.captions) if args.captions else None
-    if cap_p and cap_p.exists():
-        try:
-            yt.captions().insert(
-                part="snippet",
-                body={
-                    "snippet": {
-                        "videoId": video_id,
-                        "language": "hi",
-                        "name": "Hinglish (CC)",
-                        "isDraft": False,
-                    }
-                },
-                media_body=MediaFileUpload(str(cap_p), mimetype="application/octet-stream", resumable=False),
-            ).execute()
-            print(f"[YT] Uploaded soft CC captions: {cap_p.name}", flush=True)
-        except Exception as e:
-            print(f"[YT] Captions skipped: {e}", flush=True)
+    if args.captions:
+        upload_caption(yt, video_id, Path(args.captions), language="hi", name="Hinglish (CC)")
+    if args.captions_en:
+        upload_caption(yt, video_id, Path(args.captions_en), language="en", name="English")
+
+    if args.title_tests:
+        register_title_test(Path(args.title_tests), video_id, args.title[:100], args.episode_json)
 
 
 if __name__ == "__main__":

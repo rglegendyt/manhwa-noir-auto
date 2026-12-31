@@ -1,0 +1,72 @@
+name: YouTube Title A/B Optimizer
+
+on:
+  schedule:
+    # Runs daily at 06:00 UTC (11:30 AM IST) — zero GPU quota
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      test_hours:
+        description: 'Hours per title variant before rotating/picking winner'
+        required: false
+        default: '24'
+
+permissions:
+  contents: write
+
+jobs:
+  optimize-titles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install minimal dependencies
+        run: pip install google-api-python-client google-auth google-auth-oauthlib
+
+      - name: Evaluate views & rotate/lock winning titles
+        env:
+          YT_TOKEN_HI: ${{ secrets.YT_TOKEN_HI }}
+          TITLE_TEST_HOURS: ${{ github.event.inputs.test_hours || vars.TITLE_TEST_HOURS || '24' }}
+        run: |
+          if [ -z "$YT_TOKEN_HI" ]; then
+            echo "::error::YT_TOKEN_HI secret is missing."
+            exit 1
+          fi
+          mkdir -p secrets
+          printf '%s' "$YT_TOKEN_HI" > secrets/yt_token_hi.json
+          python scripts/optimize_titles.py \
+            --token secrets/yt_token_hi.json \
+            --tests-file title_tests.json \
+            --hours "$TITLE_TEST_HOURS" \
+            --summary-file title_opt_summary.md
+
+      - name: Commit updated title_tests.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add title_tests.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update YouTube title test results"
+            git push
+          fi
+
+      - name: Notify Discord (if any title changed)
+        if: always()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          if [ -s title_opt_summary.md ]; then
+            cat title_opt_summary.md >> "$GITHUB_STEP_SUMMARY"
+            python scripts/notify.py \
+              --title "Shadow Panel Title Optimizer" \
+              --status "success" \
+              --links-file title_opt_summary.md
+          fi

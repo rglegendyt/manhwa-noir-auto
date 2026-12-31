@@ -107,6 +107,12 @@ jobs:
           ENABLE_ATMOSPHERE: ${{ vars.ENABLE_ATMOSPHERE }}
         run: python scripts/run_episode.py --episode "$EP" --fade 0.9
 
+      - name: Translate soft CC captions to English (exact timestamps preserved)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_BACKUP: ${{ secrets.GEMINI_API_KEY_BACKUP }}
+        run: python scripts/translate_srt.py --episode "$EP" || true
+
       - name: QC thumbnail art with Gemini Vision
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -116,7 +122,7 @@ jobs:
       - name: Generate clean corner-label thumbnail
         run: python scripts/make_thumbnail.py --episode "$EP" --out "episodes/${EP}/output/thumb_hi.jpg"
 
-      - name: Upload to YouTube (auto SEO tags, chapters, CTA, smart hashtags & soft SRT)
+      - name: Upload to YouTube (SEO tags, chapters, smart hashtags, Hinglish + English CC, title A/B test)
         env:
           YT_TOKEN_HI: ${{ secrets.YT_TOKEN_HI }}
           CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'SHADOW PANEL' }}
@@ -139,6 +145,8 @@ jobs:
             --episode-json "episodes/${EP}/episode.json" \
             --timeline-json "episodes/${EP}/audio/timeline.json" \
             --captions "episodes/${EP}/audio/captions.srt" \
+            --captions-en "episodes/${EP}/audio/captions_en.srt" \
+            --title-tests title_tests.json \
             --playlist "$PL")
           echo "$OUT_LOG"
           URL=$(echo "$OUT_LOG" | grep -oE 'https://youtu.be/[A-Za-z0-9_-]+' | tail -n 1 || true)
@@ -148,13 +156,13 @@ jobs:
           echo "- **YouTube:** ${URL}" >> summary_links.md
           cat summary_links.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Persist past_titles.json
+      - name: Persist past_titles.json & title_tests.json
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add past_titles.json
+          git add past_titles.json title_tests.json
           if ! git diff --cached --quiet; then
-            git commit -m "chore: record uploaded episode title (${EP})"
+            git commit -m "chore: record uploaded episode title & active A/B test (${EP})"
             git push
           fi
 
