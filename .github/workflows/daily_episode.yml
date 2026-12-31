@@ -14,15 +14,6 @@ on:
         description: 'Custom noir thriller premise (leave blank for auto standalone story)'
         required: false
         default: ''
-      upload_to_youtube:
-        description: 'Upload target override (auto uses ENABLE_YOUTUBE_UPLOAD var; default is Google Drive only)'
-        required: false
-        type: choice
-        options:
-          - 'auto'
-          - 'false'
-          - 'true'
-        default: 'auto'
 
 permissions:
   contents: write
@@ -40,31 +31,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Resolve upload mode & verify target secret
+      - name: Verify YouTube token secret
         env:
-          INPUT_YT: ${{ github.event.inputs.upload_to_youtube }}
-          VAR_YT: ${{ vars.ENABLE_YOUTUBE_UPLOAD }}
           YT_TOKEN_HI: ${{ secrets.YT_TOKEN_HI }}
-          GDRIVE_TOKEN: ${{ secrets.GDRIVE_TOKEN }}
         run: |
-          if [ "$INPUT_YT" = "true" ]; then
-            YT_ENABLED="true"
-          elif [ "$INPUT_YT" = "false" ]; then
-            YT_ENABLED="false"
-          else
-            case "$(printf '%s' "$VAR_YT" | tr '[:upper:]' '[:lower:]')" in
-              true|1|yes) YT_ENABLED="true" ;;
-              *) YT_ENABLED="false" ;;
-            esac
-          fi
-          echo "UPLOAD_TO_YOUTUBE=$YT_ENABLED" >> "$GITHUB_ENV"
-          echo "Resolved upload mode: UPLOAD_TO_YOUTUBE=$YT_ENABLED"
-          if [ "$YT_ENABLED" = "true" ] && [ -z "$YT_TOKEN_HI" ]; then
-            echo "::error::ENABLE_YOUTUBE_UPLOAD is enabled, but YT_TOKEN_HI secret is missing."
-            exit 1
-          fi
-          if [ "$YT_ENABLED" != "true" ] && [ -z "$GDRIVE_TOKEN" ]; then
-            echo "::error::Drive-only mode is active, but GDRIVE_TOKEN secret is missing."
+          if [ -z "$YT_TOKEN_HI" ]; then
+            echo "::error::YT_TOKEN_HI secret is missing. Add it under Settings -> Secrets and variables -> Actions."
             exit 1
           fi
 
@@ -77,11 +49,7 @@ jobs:
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          MODE="Google Drive only"
-          if [ "$UPLOAD_TO_YOUTUBE" = "true" ]; then
-            MODE="YouTube"
-          fi
-          python scripts/notify.py --title "Manhwa Noir Run #${{ github.run_number }} Started" --status "started" --message "Trigger: ${{ github.event_name }} | Target: ${MODE}"
+          python scripts/notify.py --title "Manhwa Noir Run #${{ github.run_number }} Started" --status "started" --message "Trigger: ${{ github.event_name }}"
 
       - name: Install FFmpeg and fonts
         run: |
@@ -142,70 +110,7 @@ jobs:
       - name: Generate clean corner-label thumbnail
         run: python scripts/make_thumbnail.py --episode "$EP" --out "episodes/${EP}/output/thumb_hi.jpg"
 
-      - name: Prepare episode summary & upload pack
-        run: |
-          python - <<'PY'
-          import json, os, sys
-          from pathlib import Path
-          sys.path.insert(0, "scripts")
-          from youtube_extras import build_chapters_text
-
-          ep = os.environ["EP"]
-          ep_json = Path(f"episodes/{ep}/episode.json")
-          tl_json = Path(f"episodes/{ep}/audio/timeline.json")
-          data = json.loads(ep_json.read_text(encoding="utf-8"))
-          title = data.get("episode_title", "")
-          alts = [v for v in (data.get("title_variants") or []) if v != title]
-          desc = data.get("description", "").strip()
-          chapters = build_chapters_text(ep_json, tl_json if tl_json.exists() else None)
-          tags = ", ".join(data.get("tags") or [])
-          mode = "YouTube" if os.environ.get("UPLOAD_TO_YOUTUBE") == "true" else "Google Drive only"
-
-          pack_lines = [
-              f"EPISODE: {ep}",
-              "",
-              "=== TITLE ===",
-              title,
-              "",
-              "=== ALTERNATE TITLES ===",
-              *alts,
-              "",
-              "=== DESCRIPTION ===",
-              desc,
-          ]
-          if chapters and "00:00" not in desc:
-              pack_lines += ["", chapters]
-          pack_lines += ["", "=== TAGS ===", tags, ""]
-
-          out_pack = Path(f"episodes/{ep}/output/upload_pack.txt")
-          out_pack.parent.mkdir(parents=True, exist_ok=True)
-          out_pack.write_text("\n".join(pack_lines), encoding="utf-8")
-
-          Path("summary_links.md").write_text(
-              f"- **Episode:** {ep}\n- **Title:** {title}\n- **Upload Mode:** {mode}\n",
-              encoding="utf-8",
-          )
-          print(f"[PACK] Wrote {out_pack}")
-          PY
-
-      - name: Upload to Google Drive (Drive-only mode)
-        if: env.UPLOAD_TO_YOUTUBE != 'true'
-        env:
-          GDRIVE_TOKEN: ${{ secrets.GDRIVE_TOKEN }}
-          GDRIVE_FOLDER: ${{ vars.GDRIVE_FOLDER }}
-        run: |
-          FOLDER="${GDRIVE_FOLDER:-Manhwa-Noir-Episodes}"
-          python scripts/backup_drive.py \
-            --episode "$EP" \
-            --root-folder "$FOLDER" \
-            --label "${EP}-run-${{ github.run_number }}" \
-            --require-token \
-            --require-video \
-            --summary-file summary_links.md
-          cat summary_links.md >> "$GITHUB_STEP_SUMMARY"
-
       - name: Upload to YouTube (Hindi-only, soft SRT captions)
-        if: env.UPLOAD_TO_YOUTUBE == 'true'
         env:
           YT_TOKEN_HI: ${{ secrets.YT_TOKEN_HI }}
           PLAYLIST_NAME: ${{ vars.PLAYLIST_NAME }}
@@ -230,6 +135,8 @@ jobs:
           echo "$OUT_LOG"
           URL=$(echo "$OUT_LOG" | grep -oE 'https://youtu.be/[A-Za-z0-9_-]+' | tail -n 1 || true)
           echo "VIDEO_URL=$URL" >> "$GITHUB_ENV"
+          echo "- **Episode:** ${EP}" > summary_links.md
+          echo "- **Title:** ${TITLE}" >> summary_links.md
           echo "- **YouTube:** ${URL}" >> summary_links.md
           cat summary_links.md >> "$GITHUB_STEP_SUMMARY"
 
