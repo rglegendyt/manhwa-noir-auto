@@ -1,4 +1,4 @@
-"""Trigger private Kaggle T4 x2 kernel (full-color SDXL manhwa art + IP-Adapter refs + svara-tts-v1 Hindi voice), poll, and extract bundle."""
+"""Trigger private Kaggle T4 x2 kernel (full-color SDXL manhwa art + IP-Adapter refs + Indic Parler-TTS Hindi voice), poll, and extract bundle."""
 import argparse
 import base64
 import hashlib
@@ -80,7 +80,8 @@ def main() -> None:
     ep_data["sdxl_lora_scale"] = float(os.environ.get("SDXL_LORA_SCALE", "0.70").strip() or "0.70")
     ep_data["sdxl_lora_trigger"] = os.environ.get("SDXL_LORA_TRIGGER", "").strip()
     ep_data["ip_adapter_scale"] = float(os.environ.get("IP_ADAPTER_SCALE", "0.50").strip() or "0.50")
-    ep_data["tts_model"] = os.environ.get("SVARA_MODEL", "kenpath/svara-tts-v1").strip() or "kenpath/svara-tts-v1"
+    ep_data["tts_model"] = os.environ.get("PARLER_MODEL", "naklitechie/indic-parler-tts").strip() or "naklitechie/indic-parler-tts"
+    ep_data["tts_speaker"] = os.environ.get("TTS_SPEAKER", "Rohit").strip() or "Rohit"
 
     ep_b64 = base64.b64encode(json.dumps(ep_data, ensure_ascii=False).encode("utf-8")).decode("ascii")
     inject_lines = [
@@ -89,16 +90,6 @@ def main() -> None:
         f"Path('/kaggle/working/episode.json').write_bytes(base64.b64decode('{ep_b64}'))\n",
         "print('Embedded episode.json ready!')\n",
     ]
-
-    ref_wav = root / "assets" / "voice_ref.wav"
-    ref_txt = root / "assets" / "voice_ref.txt"
-    if ref_wav.exists() and ref_wav.stat().st_size < 4 * 1024 * 1024:
-        ref_b64 = base64.b64encode(ref_wav.read_bytes()).decode("ascii")
-        inject_lines.append(f"Path('/kaggle/working/voice_ref.wav').write_bytes(base64.b64decode('{ref_b64}'))\n")
-        if ref_txt.exists():
-            txt_b64 = base64.b64encode(ref_txt.read_bytes()).decode("ascii")
-            inject_lines.append(f"Path('/kaggle/working/voice_ref.txt').write_bytes(base64.b64decode('{txt_b64}'))\n")
-        inject_lines.append("print('Embedded voice_ref.wav for zero-shot baritone cloning!')\n")
 
     nb["cells"].insert(0, {
         "cell_type": "code",
@@ -126,7 +117,7 @@ def main() -> None:
     }, indent=2), encoding="utf-8")
 
     lora_label = ep_data["sdxl_lora"] or "none"
-    print(f"[KG] Pushing kernel {kernel_slug} (model={ep_data['sdxl_model']}, lora={lora_label}, ip_scale={ep_data['ip_adapter_scale']}, tts={ep_data['tts_model']})...", flush=True)
+    print(f"[KG] Pushing kernel {kernel_slug} (model={ep_data['sdxl_model']}, lora={lora_label}, ip_scale={ep_data['ip_adapter_scale']}, tts={ep_data['tts_model']}, speaker={ep_data['tts_speaker']})...", flush=True)
 
     push_out = ""
     for attempt in range(1, 4):
@@ -192,13 +183,13 @@ def main() -> None:
             elif name == "thumbnail_bg.png":
                 (img_dir / name).write_bytes(zf.read(member))
                 has_thumb = True
-            elif name.startswith("scene_") and name.endswith(".wav"):
+            elif name.startswith("scene_") and name.lower().endswith((".wav", ".flac", ".mp3")):
                 (audio_dir / name).write_bytes(zf.read(member))
                 n_aud += 1
 
     if n_img == 0:
         raise RuntimeError(f"No shot_*.png extracted into {img_dir}")
-    print(f"[KG] Extracted {n_img} images (refs={n_ref}, thumb={has_thumb}) and {n_aud} svara-tts-v1 WAVs!", flush=True)
+    print(f"[KG] Extracted {n_img} images (refs={n_ref}, thumb={has_thumb}) and {n_aud} Indic Parler-TTS clips!", flush=True)
 
 
 if __name__ == "__main__":

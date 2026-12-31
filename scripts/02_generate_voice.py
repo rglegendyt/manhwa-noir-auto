@@ -1,4 +1,4 @@
-"""Master solo Hindi noir narration (svara-tts-v1 WAVs from Kaggle, clean dry edge-tts fallback), stitch timeline & soft SRT."""
+"""Master solo Hindi storytelling narration (Indic Parler-TTS WAVs from Kaggle, soft edge-tts fallback), stitch timeline & soft SRT."""
 import argparse
 import asyncio
 import json
@@ -9,11 +9,19 @@ from pathlib import Path
 
 import edge_tts
 
-# Exact post-processing profile for deep clean noir narration
-MASTER_AF = "highpass=f=80,acompressor=threshold=-18dB:ratio=3,loudnorm=I=-14:TP=-1.5:LRA=11"
+# Single-stage warm, soft storytelling mastering chain (no double compression)
+MASTER_AF = (
+    "highpass=f=65,"
+    "equalizer=f=180:t=q:w=1.0:g=2.0,"
+    "equalizer=f=3200:t=q:w=1.4:g=-2.5,"
+    "treble=f=7500:g=-2.0:t=q:w=0.7,"
+    "acompressor=threshold=-22dB:ratio=2:attack=25:release=320:knee=6:makeup=1.5,"
+    "loudnorm=I=-15:TP=-1.5:LRA=12,"
+    "aresample=44100"
+)
 TRIM_AF = (
-    "silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB,"
-    "areverse,silenceremove=start_periods=1:start_silence=0.08:start_threshold=-45dB,areverse"
+    "silenceremove=start_periods=1:start_silence=0.06:start_threshold=-46dB,"
+    "areverse,silenceremove=start_periods=1:start_silence=0.10:start_threshold=-46dB,areverse"
 )
 SAMPLE_RATE = 44100
 
@@ -30,12 +38,12 @@ def wav_duration(path: Path) -> float:
 
 
 def fallback_edge_tts(text: str, out_mp3: Path) -> None:
-    """Clean, un-pitch-shifted dry Hindi male fallback only if a Kaggle svara-tts-v1 WAV is missing."""
+    """Soft, calm Hindi male fallback only if a Kaggle Indic Parler-TTS clip is missing."""
     async def _go() -> None:
         for attempt in range(1, 5):
             voice = "hi-IN-MadhurNeural" if attempt <= 3 else "en-IN-PrabhatNeural"
             try:
-                comm = edge_tts.Communicate(text, voice=voice, rate="+0%", pitch="+0Hz")
+                comm = edge_tts.Communicate(text, voice=voice, rate="-4%", pitch="-2Hz")
                 await comm.save(str(out_mp3))
                 if out_mp3.exists() and out_mp3.stat().st_size > 1000:
                     return
@@ -47,26 +55,16 @@ def fallback_edge_tts(text: str, out_mp3: Path) -> None:
     asyncio.run(_go())
 
 
-def normalize_scene_wav(src: Path, dst: Path, delivery: str) -> None:
-    """Convert raw scene audio to 44.1kHz mono PCM, trim dead air, subtle layered shout ONLY on peak shout."""
-    if delivery == "shout":
-        # Subtle deep double-layer (+0dB dry + -12dB pitched down 2.5 semitones) for climax shout
-        fc = (
-            f"[0:a]{TRIM_AF},aresample={SAMPLE_RATE},asplit=2[a1][a2];"
-            f"[a2]asetrate={int(SAMPLE_RATE * 0.865)},aresample={SAMPLE_RATE},atempo={1.0 / 0.865:.4f},volume=0.28[alow];"
-            f"[a1][alow]amix=inputs=2:duration=first:normalize=0,volume=1.0,"
-            f"highpass=f=75,acompressor=threshold=-18dB:ratio=3[out]"
-        )
-        run_ffmpeg(
-            ["ffmpeg", "-y", "-i", str(src), "-filter_complex", fc, "-map", "[out]", "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le", str(dst)],
-            label=f"norm_shout_{src.stem}",
-        )
-    else:
-        af = f"{TRIM_AF},aresample={SAMPLE_RATE},highpass=f=80,acompressor=threshold=-18dB:ratio=3"
-        run_ffmpeg(
-            ["ffmpeg", "-y", "-i", str(src), "-af", af, "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le", str(dst)],
-            label=f"norm_{src.stem}",
-        )
+def normalize_scene_wav(src: Path, dst: Path) -> None:
+    """Convert raw scene audio to 44.1kHz mono PCM, trim dead air, and add 8ms anti-click fades (compression runs once on master)."""
+    af = (
+        f"{TRIM_AF},aresample={SAMPLE_RATE},highpass=f=60,"
+        "afade=t=in:d=0.008,areverse,afade=t=in:d=0.008,areverse"
+    )
+    run_ffmpeg(
+        ["ffmpeg", "-y", "-i", str(src), "-af", af, "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le", str(dst)],
+        label=f"norm_{src.stem}",
+    )
 
 
 def make_silence_wav(path: Path, seconds: float) -> None:
@@ -112,24 +110,30 @@ def run(episode_dir: Path, force: bool = False) -> None:
     for sc in data["scenes"]:
         sid = int(sc["id"])
         raw_wav = audio_dir / f"scene_{sid:02d}.wav"
+        raw_flac = audio_dir / f"scene_{sid:02d}.flac"
         raw_mp3 = audio_dir / f"scene_{sid:02d}.mp3"
-        norm_wav = clean_dir / f"scene_{sid:02d}.wav"
-        src = raw_wav if (raw_wav.exists() and raw_wav.stat().st_size > 1200) else None
+        src = None
+        for cand in (raw_wav, raw_flac):
+            if cand.exists() and cand.stat().st_size > 1200:
+                src = cand
+                break
 
         if src is None:
             if not force and raw_mp3.exists() and raw_mp3.stat().st_size > 1000:
                 src = raw_mp3
             else:
-                print(f"[VO] Missing Kaggle svara-tts-v1 WAV for scene {sid:02d} — using dry edge-tts fallback.", flush=True)
-                fallback_edge_tts(sc["narration"], raw_mp3)
+                spoken_text = str(sc.get("tts_text") or sc["narration"]).strip()
+                print(f"[VO] Missing Kaggle Indic Parler-TTS clip for scene {sid:02d} — using soft edge-tts fallback.", flush=True)
+                fallback_edge_tts(spoken_text, raw_mp3)
                 src = raw_mp3
                 edge_fallbacks += 1
 
+        norm_wav = clean_dir / f"scene_{sid:02d}.wav"
         if force or not norm_wav.exists():
-            normalize_scene_wav(src, norm_wav, str(sc.get("delivery", "calm")))
+            normalize_scene_wav(src, norm_wav)
 
         spoken_dur = wav_duration(norm_wav)
-        pause_s = min(1.0, max(0.18, float(sc.get("pause_after_s", 0.28))))
+        pause_s = min(1.0, max(0.20, float(sc.get("pause_after_s", 0.30))))
         sil_wav = clean_dir / f"sil_{sid:02d}.wav"
         make_silence_wav(sil_wav, pause_s)
 
@@ -144,13 +148,13 @@ def run(episode_dir: Path, force: bool = False) -> None:
         clean_parts.append(sil_wav)
         cursor += span
 
-    # Concatenate into one seamless narration track, then master to -14 LUFS with optional ultra-subtle drone
+    # Concatenate into one seamless narration track, then apply warm single-stage mastering to -15 LUFS
     concat_txt = clean_dir / "voice_concat.txt"
     concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in clean_parts) + "\n", encoding="utf-8")
     raw_master = clean_dir / "voice_raw.wav"
     run_ffmpeg(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c", "copy", str(raw_master)], label="voice_concat")
 
-    amb_vol = min(0.03, max(0.0, float(data.get("ambient_volume", 0.015))))
+    amb_vol = min(0.025, max(0.0, float(data.get("ambient_volume", 0.010))))
     amb_path = root / "assets" / "ambient_tension.wav"
     master_wav = audio_dir / "master_audio.wav"
     if amb_vol > 0.0 and amb_path.exists():

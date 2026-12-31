@@ -40,17 +40,21 @@ def build_chapters_text(episode_json_path: Path, timeline_json_path: Path | None
     chapters: list[tuple[float, str]] = []
     cursor = 0.0
     last_ts = -999.0
+    last_label = ""
     for idx, sc in enumerate(scenes):
         sid = int(sc["id"])
         st = starts.get(sid, cursor)
         dur = float(sc.get("duration", 10.0))
         label = (sc.get("chapter") or "").strip()
         if idx == 0:
-            chapters.append((0.0, label or "The Opening"))
+            first_label = label or "The Opening"
+            chapters.append((0.0, first_label))
             last_ts = 0.0
-        elif label and (st - last_ts >= 35.0):
+            last_label = first_label.lower()
+        elif label and label.lower() != last_label and (st - last_ts >= 35.0):
             chapters.append((st, label))
             last_ts = st
+            last_label = label.lower()
         cursor = st + dur
 
     final_dur = total_dur or cursor

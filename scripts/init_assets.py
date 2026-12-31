@@ -55,25 +55,24 @@ def make_logo(out_path: Path, text: str = "DP") -> None:
 
 
 def make_ambient_tension(out_path: Path, seconds: float = 36.0) -> None:
-    """Low-end thriller room-tone drone layered with soft filtered midnight rain ambience."""
+    """Soft late-night rain ambience with a very gentle low-end warmth bed (no harsh hiss or loud drone)."""
     rng = np.random.default_rng(2026)
     n = int(SAMPLE_RATE * seconds)
     t = np.linspace(0, seconds, n, endpoint=False)
     drone = (
-        0.44 * np.sin(2 * np.pi * 46.25 * t)
-        + 0.26 * np.sin(2 * np.pi * 69.30 * t)
-        + 0.10 * np.sin(2 * np.pi * 92.50 * t)
+        0.55 * np.sin(2 * np.pi * 46.25 * t)
+        + 0.25 * np.sin(2 * np.pi * 69.30 * t)
     )
-    swell = 0.65 + 0.35 * np.sin(2 * np.pi * (1.0 / 12.0) * t)
+    swell = 0.75 + 0.25 * np.sin(2 * np.pi * (1.0 / 12.0) * t)
 
-    # Gentle rain-on-glass noise (moving-average low-pass filter, no harsh hiss)
+    # Double-smoothed soft rain-on-glass bed (warm roll-off, zero harsh hiss)
     white = rng.normal(0.0, 1.0, n)
-    kernel = np.ones(18) / 18.0
-    rain = np.convolve(white, kernel, mode="same")
+    kernel = np.ones(24) / 24.0
+    rain = np.convolve(np.convolve(white, kernel, mode="same"), kernel, mode="same")
     rain = rain / (np.max(np.abs(rain)) + 1e-6)
-    rain_swell = 0.72 + 0.28 * np.sin(2 * np.pi * (1.0 / 9.0) * t + 0.7)
+    rain_swell = 0.76 + 0.24 * np.sin(2 * np.pi * (1.0 / 9.0) * t + 0.7)
 
-    sig = (drone * swell * 0.36) + (rain * rain_swell * 0.26)
+    sig = (drone * swell * 0.16) + (rain * rain_swell * 0.34)
     fade_n = min(int(SAMPLE_RATE * 2.0), n // 4)
     w = np.ones(n)
     w[:fade_n] = np.linspace(0.0, 1.0, fade_n)

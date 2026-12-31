@@ -275,8 +275,11 @@ Previous narration lines (continue seamlessly without repeating):
 {prev_ctx}
 
 STRICT WRITING & VISUAL-SYNC RULES:
-1. **First-person solo male narrator ("मैं")** in gripping, natural **conversational Hinglish**: Hindi grammar/words in clean **Devanagari Hindi**, natural English nouns in standard English spelling (`boardroom`, `audit`, `contract`, `Maybach`, `chairman`, `evidence`). No emojis, asterisks, or brackets.
-2. **Tight beat pacing:** Each scene's `narration` MUST be **20 to 26 words** (~8-10 seconds spoken). Write **EXACTLY {target_n} scenes**!
+1. **First-person solo male narrator ("मैं")** in gripping, natural **conversational Hinglish**:
+   - `narration`: clean **Devanagari Hindi** with natural English nouns in standard English spelling (`boardroom`, `audit`, `contract`, `Maybach`, `chairman`, `evidence`) — used for YouTube Hinglish CC subtitles.
+   - `tts_text`: the **exact same sentence** rewritten in **pure spoken Devanagari** for smooth TTS pronunciation (transliterate English words like `बोर्डरूम`, `ऑडिट`, `कॉन्ट्रैक्ट`, `मेबैक`, `चेयरमैन`, `एविडेंस`, and write all numbers/currency in Hindi words like `पाँच सौ रुपये`, `चार सौ करोड़` — zero Latin letters, zero digits, zero symbols).
+   - No emojis, asterisks, or brackets in either field.
+2. **Tight beat pacing:** Each scene's `narration` (and `tts_text`) MUST be **20 to 26 words** (~8-10 seconds spoken). Write **EXACTLY {target_n} scenes**!
 3. **1:1 Visual-to-Narration Sync (CRITICAL!):** Every scene's `image_prompt` MUST literally depict the **exact object, person, facial reaction, or action mentioned in THAT scene's `narration`!** Vary camera framing smoothly like a film storyboard: wide establishing -> medium shot -> over-the-shoulder -> close-up face -> object detail.
 4. **Locked Location & Color Consistency:** Keep the chapter's location and color palette (`{chapter.get('location_tags', '')}` + `{chapter.get('lighting_tags', '')}`) in your visual tags so consecutive shots feel like ONE continuous movie scene!
 5. **Visual Tag Rules (SDXL / Illustrious-XL full-color Korean manhwa):**
@@ -286,7 +289,7 @@ STRICT WRITING & VISUAL-SYNC RULES:
    - **BANNED visual words:** `noir`, `monochrome`, `greyscale`, `grayscale`, `black and white`, `slate gray`, `sketch`, `lineart`, `manga`, `screentone`, `text`, `caption`, `speech bubble`, `split screen`, `comic grid`.
    - Set `"characters"` array to `["mc"]`, `["rival"]`, or `["ally"]` for single-character shots (triggers IP-Adapter portrait locking!), `["mc", "rival"]` only for occasional 2-person shots, or `[]` for `no humans` close-ups/extras.
 6. **Dramatic Rhythm (`pause_after_s` & `delivery`):**
-   - `pause_after_s`: `0.22–0.32` normal flow, `0.55–0.85` right before reveals/twists/chilling quotes.
+   - `pause_after_s`: `0.25–0.38` normal flow, `0.55–0.85` right before reveals/twists/chilling quotes.
    - `delivery`: `"calm"` (default ~80%), `"whisper"`, `"tension"`, or `"shout"` (remaining budget for entire episode: **{shouts_left}** max!).
 
 Return STRICT valid JSON only (no markdown fences):
@@ -298,6 +301,7 @@ Return STRICT valid JSON only (no markdown fences):
       "pause_after_s": 0.45,
       "characters": ["mc"],
       "narration": "सिर्फ पाँच सौ रुपये के लिए मैं बारिश से भीगी उस glass skyscraper के boardroom तक पहुँचा था... लेकिन आज मेरी किस्मत बदल गई।",
+      "tts_text": "सिर्फ पाँच सौ रुपये के लिए मैं बारिश से भीगी उस ग्लास स्काईस्क्रेपर के बोर्डरूम तक पहुँचा था... लेकिन आज मेरी किस्मत बदल गई।",
       "image_prompt": "1boy, solo, wide shot, back view, {chapter.get('location_tags', '')}, {chapter.get('lighting_tags', '')}, standing quietly near glass window, rain droplets"
     }}
   ]
@@ -384,6 +388,7 @@ def main() -> None:
             narr = clean_narration(sc.get("narration", ""))
             if not narr:
                 continue
+            tts_text = clean_narration(sc.get("tts_text", "")) or narr
             img_p = clean_visual_tags(sc.get("image_prompt", ""))
             valid_chars = [c for c in (sc.get("characters") or []) if c in char_map]
             all_scenes.append({
@@ -391,9 +396,10 @@ def main() -> None:
                 "chapter": ch_title,
                 "delivery": deliv,
                 "mood": str(sc.get("mood") or "tension").strip().lower(),
-                "pause_after_s": round(min(1.0, max(0.18, float(sc.get("pause_after_s", 0.28)))), 2),
+                "pause_after_s": round(min(1.0, max(0.18, float(sc.get("pause_after_s", 0.30)))), 2),
                 "characters": valid_chars,
                 "narration": narr,
+                "tts_text": tts_text,
                 "image_prompt": img_p,
                 "seed": base_seed + sid * 31,
             })
@@ -433,7 +439,7 @@ def main() -> None:
         "fps": 30,
         "width": 1920,
         "height": 1080,
-        "ambient_volume": 0.018,
+        "ambient_volume": 0.010,
         "base_seed": base_seed,
         "characters": char_map,
         "scenes": all_scenes,

@@ -87,7 +87,7 @@ jobs:
           echo "EP=$EP" >> "$GITHUB_ENV"
           python scripts/01_generate_script.py --episode "$EP" --idea "$INPUT_IDEA"
 
-      - name: Generate full-color SDXL 1344x768 manhwa art (IP-Adapter refs) + svara-tts-v1 Hindi voice on Kaggle T4 x2
+      - name: Generate full-color SDXL 1344x768 manhwa art (IP-Adapter refs) + Indic Parler-TTS Hindi voice on Kaggle T4 x2
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
@@ -97,7 +97,8 @@ jobs:
           SDXL_LORA_SCALE: ${{ vars.SDXL_LORA_SCALE }}
           SDXL_LORA_TRIGGER: ${{ vars.SDXL_LORA_TRIGGER }}
           IP_ADAPTER_SCALE: ${{ vars.IP_ADAPTER_SCALE }}
-          SVARA_MODEL: ${{ vars.SVARA_MODEL }}
+          PARLER_MODEL: ${{ vars.PARLER_MODEL }}
+          TTS_SPEAKER: ${{ vars.TTS_SPEAKER }}
         run: python scripts/run_kaggle_batch.py --episode "$EP"
 
       - name: Master voice & assemble 1080p30 crossfaded MP4 (no burned-in captions)
