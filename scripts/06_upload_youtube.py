@@ -56,7 +56,6 @@ def build_rich_description(
 ) -> str:
     raw = (base_desc or "").strip()
     existing_tags = re.findall(r"#[A-Za-z0-9_]+", raw)
-    # Remove trailing hashtag cluster so we can place one clean 5-tag footer
     body = re.sub(r"(?:\s*#[A-Za-z0-9_]+)+\s*$", "", raw).strip()
 
     parts = [body] if body else []
@@ -119,7 +118,7 @@ def main() -> None:
     args = parser.parse_args()
 
     yt = load_service(Path(args.token))
-    channel_name = (args.channel_name or os.environ.get("CHANNEL_NAME") or "CRIMSON PANEL").strip()
+    channel_name = (args.channel_name or os.environ.get("CHANNEL_NAME") or "SHADOW PANEL").strip()
     tags = pack_tags([t.strip() for t in args.tags.split(",") if t.strip()])
     full_desc = build_rich_description(
         args.description,
