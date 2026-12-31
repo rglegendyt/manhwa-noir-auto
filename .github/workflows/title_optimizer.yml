@@ -2,8 +2,8 @@ name: YouTube Title A/B Optimizer
 
 on:
   schedule:
-    # Runs daily at 06:00 UTC (11:30 AM IST) — zero GPU quota
-    - cron: '0 6 * * *'
+    # Runs daily at 07:30 UTC (1:00 PM IST) — zero GPU quota
+    - cron: '30 7 * * *'
   workflow_dispatch:
     inputs:
       test_hours:
