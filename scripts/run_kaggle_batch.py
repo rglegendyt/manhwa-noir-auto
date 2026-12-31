@@ -1,4 +1,4 @@
-"""Trigger private Kaggle T4 x2 kernel (full-color SDXL manhwa art + svara-tts-v1 Hindi voice), poll, and extract bundle."""
+"""Trigger private Kaggle T4 x2 kernel (full-color SDXL manhwa art + IP-Adapter refs + svara-tts-v1 Hindi voice), poll, and extract bundle."""
 import argparse
 import base64
 import hashlib
@@ -34,8 +34,10 @@ def main() -> None:
     root = Path(__file__).resolve().parent.parent
     ep_dir = root / "episodes" / args.episode
     img_dir = ep_dir / "images"
+    refs_dir = img_dir / "refs"
     audio_dir = ep_dir / "audio"
     img_dir.mkdir(parents=True, exist_ok=True)
+    refs_dir.mkdir(parents=True, exist_ok=True)
     audio_dir.mkdir(parents=True, exist_ok=True)
 
     kg_local = root / "secrets" / "kaggle.json"
@@ -61,7 +63,6 @@ def main() -> None:
         or int(hashlib.sha256(args.episode.encode("utf-8")).hexdigest()[:8], 16) % 2147480000
     )
 
-    # Clean visual tags without injecting square brackets (Compel treats [] as special syntax)
     if isinstance(ep_data.get("characters"), dict):
         ep_data["characters"] = {k: clean_tags(v) for k, v in ep_data["characters"].items()}
     ep_data["thumbnail_prompt"] = clean_tags(ep_data.get("thumbnail_prompt", ""))
@@ -69,19 +70,16 @@ def main() -> None:
         sc["image_prompt"] = clean_tags(sc.get("image_prompt", ""))
         sc.setdefault("seed", base_seed + int(sc.get("id", 0)) * 31)
 
-    # Default to native Illustrious-XL Korean manhwa checkpoint (no mismatched SDXL-1.0 LoRA)
     ep_data["sdxl_model"] = (
         os.environ.get("SDXL_MODEL", "John6666/mam-max-manhwa-v1-sdxl").strip()
         or "John6666/mam-max-manhwa-v1-sdxl"
     )
     raw_lora = os.environ.get("SDXL_LORA", "").strip()
-    if not raw_lora or raw_lora.lower() == "none":
-        ep_data["sdxl_lora"] = ""
-    else:
-        ep_data["sdxl_lora"] = raw_lora
+    ep_data["sdxl_lora"] = "" if (not raw_lora or raw_lora.lower() == "none") else raw_lora
     ep_data["sdxl_lora_weight"] = os.environ.get("SDXL_LORA_WEIGHT", "").strip()
     ep_data["sdxl_lora_scale"] = float(os.environ.get("SDXL_LORA_SCALE", "0.70").strip() or "0.70")
     ep_data["sdxl_lora_trigger"] = os.environ.get("SDXL_LORA_TRIGGER", "").strip()
+    ep_data["ip_adapter_scale"] = float(os.environ.get("IP_ADAPTER_SCALE", "0.50").strip() or "0.50")
     ep_data["tts_model"] = os.environ.get("SVARA_MODEL", "kenpath/svara-tts-v1").strip() or "kenpath/svara-tts-v1"
 
     ep_b64 = base64.b64encode(json.dumps(ep_data, ensure_ascii=False).encode("utf-8")).decode("ascii")
@@ -92,7 +90,6 @@ def main() -> None:
         "print('Embedded episode.json ready!')\n",
     ]
 
-    # Optional zero-shot voice clone reference (assets/voice_ref.wav + optional assets/voice_ref.txt)
     ref_wav = root / "assets" / "voice_ref.wav"
     ref_txt = root / "assets" / "voice_ref.txt"
     if ref_wav.exists() and ref_wav.stat().st_size < 4 * 1024 * 1024:
@@ -129,7 +126,7 @@ def main() -> None:
     }, indent=2), encoding="utf-8")
 
     lora_label = ep_data["sdxl_lora"] or "none"
-    print(f"[KG] Pushing kernel {kernel_slug} (model={ep_data['sdxl_model']}, lora={lora_label}, tts={ep_data['tts_model']})...", flush=True)
+    print(f"[KG] Pushing kernel {kernel_slug} (model={ep_data['sdxl_model']}, lora={lora_label}, ip_scale={ep_data['ip_adapter_scale']}, tts={ep_data['tts_model']})...", flush=True)
 
     push_out = ""
     for attempt in range(1, 4):
@@ -180,12 +177,16 @@ def main() -> None:
         raise RuntimeError(f"No zip archive found in {out_dl}")
 
     n_img = 0
+    n_ref = 0
     n_aud = 0
     has_thumb = False
     with zipfile.ZipFile(zips[0], "r") as zf:
         for member in zf.namelist():
             name = Path(member).name
-            if name.startswith("shot_") and name.endswith(".png"):
+            if name.startswith("ref_") and name.endswith(".png"):
+                (refs_dir / name).write_bytes(zf.read(member))
+                n_ref += 1
+            elif name.startswith("shot_") and name.endswith(".png"):
                 (img_dir / name).write_bytes(zf.read(member))
                 n_img += 1
             elif name == "thumbnail_bg.png":
@@ -197,7 +198,7 @@ def main() -> None:
 
     if n_img == 0:
         raise RuntimeError(f"No shot_*.png extracted into {img_dir}")
-    print(f"[KG] Extracted {n_img} images (thumb={has_thumb}) and {n_aud} svara-tts-v1 WAVs!", flush=True)
+    print(f"[KG] Extracted {n_img} images (refs={n_ref}, thumb={has_thumb}) and {n_aud} svara-tts-v1 WAVs!", flush=True)
 
 
 if __name__ == "__main__":

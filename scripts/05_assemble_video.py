@@ -1,4 +1,4 @@
-"""Assemble 1080p30 MP4: dynamic anti-jitter Ken Burns, chunked 0.9s xfade cross-dissolves, vibrant color grade, optional logo watermark, ZERO burned-in captions."""
+"""Assemble 1080p30 MP4: dynamic anti-jitter Ken Burns, chapter-aware transitions (fade / fadeblack), subtle animated rain atmosphere, vibrant color grade, optional logo watermark, ZERO burned-in captions."""
 import argparse
 import json
 import os
@@ -77,24 +77,31 @@ def render_clip(
     run_cmd(cmd, label=out_mp4.stem)
 
 
-def xfade_group(clips: list[Path], spans: list[float], fade_dur: float, out_mp4: Path, fps: int) -> None:
-    """Chain a small group of clips with exact fade cross-dissolves (low RAM, fast intermediate)."""
-    if len(clips) == 1:
-        run_cmd(["ffmpeg", "-y", "-i", str(clips[0]), "-c", "copy", str(out_mp4)], label=f"copy_{out_mp4.stem}")
+def xfade_group(
+    items: list[dict],
+    fade_dur: float,
+    out_mp4: Path,
+    fps: int,
+) -> None:
+    """Chain clips with cross-dissolve inside chapters and fadeblack across chapter changes."""
+    if len(items) == 1:
+        run_cmd(["ffmpeg", "-y", "-i", str(items[0]["path"]), "-c", "copy", str(out_mp4)], label=f"copy_{out_mp4.stem}")
         return
     inputs = []
     fc_parts = []
-    for i, cp in enumerate(clips):
-        inputs += ["-i", str(cp)]
+    for i, it in enumerate(items):
+        inputs += ["-i", str(it["path"])]
         fc_parts.append(f"[{i}:v]settb=AVTB,fps={fps},format=yuv420p[v{i}]")
     prev = "[v0]"
     cum_offset = 0.0
-    for i in range(1, len(clips)):
-        cum_offset += spans[i - 1]
+    for i in range(1, len(items)):
+        cum_offset += items[i - 1]["span"]
         nxt = f"[v{i}]"
-        lbl = "[vout]" if i == len(clips) - 1 else f"[vx{i}]"
+        lbl = "[vout]" if i == len(items) - 1 else f"[vx{i}]"
+        ch_changed = items[i - 1]["last_ch"] != items[i]["first_ch"]
+        trans = "fadeblack" if ch_changed else "fade"
         fc_parts.append(
-            f"{prev}{nxt}xfade=transition=fade:duration={fade_dur:.3f}:offset={cum_offset:.3f}{lbl}"
+            f"{prev}{nxt}xfade=transition={trans}:duration={fade_dur:.3f}:offset={cum_offset:.3f}{lbl}"
         )
         prev = lbl
     cmd = [
@@ -133,21 +140,21 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
     if n == 0:
         raise RuntimeError("Timeline has 0 scenes.")
 
-    delivery_by_id = {
-        int(sc["id"]): str(sc.get("delivery", "calm")).lower()
-        for sc in data.get("scenes", [])
-    }
+    meta_by_id = {int(sc["id"]): sc for sc in data.get("scenes", [])}
 
     raw_spans = [float(x["span"]) for x in tl_scenes]
     safe_fade = 0.0 if n == 1 else round(min(fade_dur, max(0.25, min(raw_spans) * 0.35)) * fps) / fps
     fade_frames = int(round(safe_fade * fps))
     span_frames = [max(fade_frames + 1, int(round(s * fps))) for s in raw_spans]
     spans = [sf / float(fps) for sf in span_frames]
+    total_video_dur = sum(spans)
 
     jobs = []
-    clips: list[Path] = []
+    cur_items: list[dict] = []
     for idx, item in enumerate(tl_scenes):
         sid = int(item["id"])
+        sc_meta = meta_by_id.get(sid, {})
+        ch_name = str(sc_meta.get("chapter") or "").strip().lower()
         img_path = images_dir / f"shot_{sid:02d}.png"
         if not img_path.exists():
             jpg_alt = images_dir / f"shot_{sid:02d}.jpg"
@@ -158,8 +165,13 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
                 make_placeholder(img_path, width, height)
         clip_dur = (span_frames[idx] + (fade_frames if idx < n - 1 else 0)) / float(fps)
         clip_mp4 = tmp_dir / f"clip_{sid:02d}.mp4"
-        clips.append(clip_mp4)
-        intense = delivery_by_id.get(sid, "calm") in ("tension", "shout")
+        cur_items.append({
+            "path": clip_mp4,
+            "span": spans[idx],
+            "first_ch": ch_name,
+            "last_ch": ch_name,
+        })
+        intense = str(sc_meta.get("delivery", "calm")).lower() in ("tension", "shout")
         jobs.append((img_path, clip_mp4, clip_dur, width, height, fps, idx, intense))
 
     workers = max(2, min(4, os.cpu_count() or 2))
@@ -173,59 +185,70 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
             if done == 1 or done % 10 == 0 or done == n:
                 print(f"[ASM] Clips done: {done}/{n}", flush=True)
 
-    cur_clips = clips
-    cur_spans = spans
     pass_idx = 0
-    while len(cur_clips) > 1:
-        next_clips, next_spans = [], []
-        for g_idx, start_i in enumerate(range(0, len(cur_clips), CHUNK_SIZE)):
-            batch_c = cur_clips[start_i : start_i + CHUNK_SIZE]
-            batch_s = cur_spans[start_i : start_i + CHUNK_SIZE]
+    while len(cur_items) > 1:
+        next_items = []
+        for g_idx, start_i in enumerate(range(0, len(cur_items), CHUNK_SIZE)):
+            batch = cur_items[start_i : start_i + CHUNK_SIZE]
             g_mp4 = tmp_dir / f"xf_p{pass_idx}_g{g_idx:02d}.mp4"
-            xfade_group(batch_c, batch_s, safe_fade, g_mp4, fps)
-            next_clips.append(g_mp4)
-            next_spans.append(sum(batch_s))
-        cur_clips, cur_spans = next_clips, next_spans
-        print(f"[ASM] Crossfade pass {pass_idx}: merged into {len(cur_clips)} chunk(s).", flush=True)
+            xfade_group(batch, safe_fade, g_mp4, fps)
+            next_items.append({
+                "path": g_mp4,
+                "span": sum(b["span"] for b in batch),
+                "first_ch": batch[0]["first_ch"],
+                "last_ch": batch[-1]["last_ch"],
+            })
+        cur_items = next_items
+        print(f"[ASM] Crossfade pass {pass_idx}: merged into {len(cur_items)} chunk(s).", flush=True)
         pass_idx += 1
 
-    merged_video = cur_clips[0]
+    merged_video = cur_items[0]["path"]
     logo_path = root / "assets" / "logo.png"
-    wm_flag = os.environ.get("ENABLE_WATERMARK", "true").strip().lower() not in ("0", "false", "no", "off")
+    rain_path = root / "assets" / "rain_overlay.mp4"
+    wm_on = logo_path.exists() and os.environ.get("ENABLE_WATERMARK", "true").strip().lower() not in ("0", "false", "no", "off")
+    atm_on = rain_path.exists() and os.environ.get("ENABLE_ATMOSPHERE", "true").strip().lower() not in ("0", "false", "no", "off")
     final_mp4 = out_dir / f"final_{episode_dir.name}.mp4"
 
-    if wm_flag and logo_path.exists():
-        fc = (
-            f"[1:v]scale=110:-1,format=rgba,colorchannelmixer=aa=0.82[wm];"
-            f"[0:v][wm]overlay=W-w-30:H-h-30[vfinal]"
-        )
-        cmd = [
-            "ffmpeg", "-y",
-            "-i", str(merged_video),
-            "-i", str(logo_path),
-            "-i", str(master_wav),
-            "-filter_complex", fc,
-            "-map", "[vfinal]", "-map", "2:a",
-            "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
-            "-movflags", "+faststart",
-            "-shortest",
-            str(final_mp4),
-        ]
-    else:
-        cmd = [
-            "ffmpeg", "-y",
-            "-i", str(merged_video),
-            "-i", str(master_wav),
-            "-map", "0:v", "-map", "1:a",
-            "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
-            "-movflags", "+faststart",
-            "-shortest",
-            str(final_mp4),
-        ]
+    fade_out_st = max(0.0, total_video_dur - 1.8)
+    inputs = ["-i", str(merged_video)]
+    cur_v = "0:v"
+    fc_parts = []
+    idx_in = 1
 
-    print(f"[ASM] Final encode (watermark={wm_flag and logo_path.exists()}) & muxing mastered narration...", flush=True)
+    if atm_on:
+        inputs += ["-stream_loop", "-1", "-i", str(rain_path)]
+        fc_parts.append(f"[{idx_in}:v]scale={width}:{height},fps={fps},format=yuv420p[atm]")
+        fc_parts.append(f"[{cur_v}][atm]blend=all_mode=screen:all_opacity=0.12:shortest=1[vatm]")
+        cur_v = "vatm"
+        idx_in += 1
+
+    # Smooth opening fade-in & ending fade-to-black like a real episode
+    fc_parts.append(f"[{cur_v}]fade=t=in:st=0:d=1.2,fade=t=out:st={fade_out_st:.2f}:d=1.8[vfaded]")
+    cur_v = "vfaded"
+
+    if wm_on:
+        inputs += ["-i", str(logo_path)]
+        fc_parts.append(f"[{idx_in}:v]scale=110:-1,format=rgba,colorchannelmixer=aa=0.82[wm]")
+        fc_parts.append(f"[{cur_v}][wm]overlay=W-w-30:H-h-30[vfinal]")
+        cur_v = "vfinal"
+        idx_in += 1
+
+    audio_idx = idx_in
+    inputs += ["-i", str(master_wav)]
+
+    cmd = [
+        "ffmpeg", "-y",
+        *inputs,
+        "-filter_complex", ";".join(fc_parts),
+        "-map", f"[{cur_v}]", "-map", f"{audio_idx}:a",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+        "-movflags", "+faststart",
+        "-shortest",
+        str(final_mp4),
+    ]
+
+    print(f"[ASM] Final encode (rain_fx={atm_on}, watermark={wm_on}) & muxing mastered narration...", flush=True)
     run_cmd(cmd, label="final_mux")
     print(f"[ASM] Done! {final_mp4} ({final_mp4.stat().st_size // (1024 * 1024)} MB)", flush=True)
     return final_mp4

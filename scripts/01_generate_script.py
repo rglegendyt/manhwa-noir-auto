@@ -47,13 +47,11 @@ SETTINGS = [
     "rain-drenched luxury mansion driveway with warm amber gate lamps, blue neon rain, and suited guards holding black umbrellas",
 ]
 
-# Avoid sci-fi / non-grounded tropes in titles
 BANNED_TITLE_WORDS = re.compile(
     r"\b(orbital|satellite|alien|zombie|apocalypse|laser|spaceship|dragon|demon|elf)\b",
     re.I,
 )
 
-# Remove words that pull SDXL/Illustrious toward B&W manga or rough sketches
 BANNED_VISUAL_TERMS = re.compile(
     r"\b(noir|monochrome|greyscale|grayscale|black and white|b&w|sketch|rough sketch|lineart|line art|ink drawing|pencil drawing|charcoal|screentone|manga|slate gray|slate grey|colorless|desaturated|sepia)\b",
     re.I,
@@ -111,24 +109,27 @@ Avoid repeating these recent titles/plots:
 
 STRICT STORY & FORMAT RULES:
 1. **100% standalone complete story** (NO "Part 1", NO "Part 2", NO cliffhanger sequel begging). Deliver a sharp, satisfying ending with a final chilling twist/payoff.
-2. **First-person solo male narrator ("मैं")** telling the story in calm, cold, gripping **conversational Hinglish**: write Hindi grammar and spoken words in clean **Devanagari Hindi**, while keeping natural English nouns in standard English spelling (e.g., `underworld boss`, `Maybach`, `contract`, `funeral`, `forensic lab`, `boardroom`, `audit`, `chairman`). Indic TTS models pronounce Devanagari Hindi accurately while keeping English nouns sharp. Keep narration free of emojis, asterisks, or brackets.
+2. **First-person solo male narrator ("मैं")** telling the story in calm, cold, gripping **conversational Hinglish**: write Hindi grammar and spoken words in clean **Devanagari Hindi**, while keeping natural English nouns in standard English spelling (e.g., `underworld boss`, `Maybach`, `contract`, `funeral`, `forensic lab`, `boardroom`, `audit`, `chairman`). Keep narration free of emojis, asterisks, or brackets.
 3. **Scene pacing:** Generate **EXACTLY 72 to 80 scenes**. Each scene's `narration` MUST be **22 to 28 words** (~9-11 seconds spoken at a calm 140-155 WPM baritone pace). Target ~11-13 minutes total runtime!
-4. **Dramatic pauses:** Set `pause_after_s` to `0.55` to `0.85` right before major plot twists, internal monologues, or chilling quotes; use `0.20` to `0.32` for normal flow.
-5. **Solo narrator delivery (`delivery` field):** Allowed values ONLY:
-   - `"calm"` (default — ~80% of scenes, cold composed baritone)
-   - `"whisper"` (secret revelations, eerie inner monologue, tense close-ups)
-   - `"tension"` (danger, bluffing under pressure, standoff)
-   - `"shout"` (RARE — maximum 1 or 2 peak climax scenes in the entire episode!)
-6. **Title rules:** English curiosity-gap title ending with `| (Hindi)` (<= 95 chars). **ZERO character names** in titles or thumbnail labels! Use universal roles (`He`, `Boss`, `Mafia`, `Driver`, `Fiancée`, `Chairman`, `Guards`, `Sister`, `Billionaire`). Include a concrete number/money/stakes + status reversal.
-7. **Visual tag rules (CRITICAL — for SDXL / Illustrious-XL full-color Korean manhwa):**
+4. **Visual continuity (MAKE IT FEEL LIKE ONE COMPLETE EPISODE, NOT RANDOM IMAGES):**
+   - Structure the story into **6 to 8 chapters** (~10-12 consecutive scenes per chapter).
+   - **Inside each chapter, keep the EXACT SAME location, time of night, and color palette across shots!** Vary camera framing naturally like a film storyboard: wide establishing shot -> medium shot -> over-the-shoulder -> close-up face reaction -> object detail.
+   - Only switch locations/lighting when starting a **new chapter** (our video editor automatically inserts a cinematic fade-to-black at chapter breaks).
+5. **Distinct, consistent character design:**
+   - Define 3 unmistakable color-coded characters (`mc`, `rival`, `ally`) with fixed hair, clothing colors, and accessories so viewers recognize them instantly in every scene.
+   - For single-character close-ups/medium shots, set `"characters": ["mc"]` (or `["rival"]` / `["ally"]`) so our IP-Adapter reference portrait locks their exact face, hair, and outfit across the entire video!
+   - Use `"characters": ["mc", "rival"]` sparingly for confrontation shots, and `"characters": []` for `no humans` object shots or side characters.
+6. **Dramatic pauses:** Set `pause_after_s` to `0.55` to `0.85` right before major plot twists, internal monologues, or chilling quotes; use `0.20` to `0.32` for normal flow.
+7. **Solo narrator delivery (`delivery` field):** `"calm"` (~80%), `"whisper"`, `"tension"`, `"shout"` (max 1–2 climax scenes).
+8. **Title rules:** English curiosity-gap title ending with `| (Hindi)` (<= 95 chars). **ZERO character names** in titles or thumbnail labels!
+9. **Visual tag rules (CRITICAL — for SDXL / Illustrious-XL full-color Korean manhwa):**
    - Write every `image_prompt`, `thumbnail_prompt`, and `characters` entry as **concise, comma-separated Danbooru-style visual tags**, NOT prose sentences!
-   - **Always start `image_prompt` with the subject count**: `1boy, solo`, `1girl, solo`, `2boys`, `1boy, 1girl`, `multiple boys`, or `no humans` (for object close-ups like rings, envelopes, cars, watches).
-   - **NEVER put proper character names** (like `Vikas`, `Riya`, `Arjun`) inside `image_prompt` or `thumbnail_prompt`! Describe them visually instead (`older man in charcoal suit`, `young woman in red dress`, `young man in black turtleneck`).
-   - **ALWAYS include rich explicit COLORS and LIGHTING** in every single `image_prompt`: warm golden amber chandelier, cobalt blue night sky, cyan neon reflections, crimson tie/accents, rich mahogany wood desk, emerald glass windows, warm natural skin tones, deep navy shadows!
+   - **Always start `image_prompt` with subject count**: `1boy, solo`, `1girl, solo`, `2boys`, `1boy, 1girl`, `multiple boys`, or `no humans`.
+   - **NEVER put proper character names** inside `image_prompt` or `thumbnail_prompt`! Describe them visually instead.
+   - **ALWAYS include rich explicit COLORS and LIGHTING**: warm golden amber chandelier, cobalt blue night sky, cyan neon reflections, crimson tie/accents, rich mahogany desk, warm natural skin tones, deep navy shadows!
    - **STRICTLY BANNED words inside `image_prompt`, `thumbnail_prompt`, and `characters`:** `noir`, `monochrome`, `greyscale`, `grayscale`, `black and white`, `slate gray`, `sketch`, `lineart`, `manga`, `screentone`, `text`, `caption`, `speech bubble`, `split screen`, `multiple panels`, `comic grid`.
-   - Set `characters` array on each scene ONLY to keys (`"mc"`, `"rival"`, `"ally"`) actually visible in that shot (use `[]` for `no humans` close-ups or side characters like a sister/guards!).
-8. **Thumbnail rules:** Describe ONE unified FULL-COLOR 16:9 Korean manhwa confrontation scene with 2 contrasting characters (e.g., left: older panicked sweating businessman in dark navy suit; right: calm handsome young black-haired man in black turtleneck smirking coldly across a glossy mahogany table), glowing warm amber chandelier + blue rainy skyline window behind them, flying papers, sharp eyes, rich colors. Also return 2 short uppercase callout labels (`left`, `right`, 1–2 words each) + optional `accent`.
-9. **NO sci-fi / doomsday / fantasy slop:** Grounded urban thriller / corporate revenge / underworld bluff only!
+10. **Thumbnail rules:** ONE unified FULL-COLOR 16:9 Korean manhwa confrontation scene with 2 contrasting characters (left: panicked sweating older man in dark navy suit + red tie; right: calm handsome young black-haired man in black turtleneck smirking coldly across a glossy mahogany table), glowing warm amber chandelier + blue rainy skyline window behind them, flying papers, rich colors.
+11. **NO sci-fi / doomsday / fantasy slop:** Grounded urban thriller / corporate revenge / underworld bluff only!
 
 Return STRICT valid JSON only (no markdown fences):
 {{
@@ -151,10 +152,10 @@ Return STRICT valid JSON only (no markdown fences):
   "fps": 30,
   "width": 1920,
   "height": 1080,
-  "ambient_volume": 0.015,
+  "ambient_volume": 0.018,
   "characters": {{
-    "mc": "1boy, handsome East Asian man, mid-20s, sharp dark eyes, messy swept black hair, calm cold expression, pale warm skin, black turtleneck sweater, tailored long black wool coat",
-    "rival": "older man, late-40s, slicked-back graying hair, sharp angular face, dark navy double-breasted suit, burgundy silk tie, arrogant tense expression",
+    "mc": "1boy, handsome East Asian man, mid-20s, sharp dark eyes, messy swept black hair, calm cold expression, warm pale skin, black turtleneck sweater, tailored long black wool coat",
+    "rival": "1boy, older man, late-40s, slicked-back graying hair, sharp angular face, dark navy double-breasted suit, crimson silk tie, gold wristwatch, arrogant expression",
     "ally": "1girl, composed young woman, mid-20s, sleek black hair tied low, gold hairpin, tailored camel trench coat over black dress, sharp calculating eyes"
   }},
   "scenes": [
@@ -270,19 +271,16 @@ def main() -> None:
 
     data = call_gemini(build_prompt(args.episode, idea, past_titles))
 
-    # Validate & normalize
     data["episode_id"] = args.episode
     data["fps"] = 30
     data["width"] = 1920
     data["height"] = 1080
-    data["ambient_volume"] = min(0.03, max(0.0, float(data.get("ambient_volume", 0.015))))
+    data["ambient_volume"] = min(0.03, max(0.0, float(data.get("ambient_volume", 0.018))))
 
-    # Fresh unique episode base seed (never reuses thumbnails across episodes)
     salt = f"{args.episode}|{rng.randint(1, 999999)}|{data.get('story_title', '')}"
     base_seed = int(hashlib.sha256(salt.encode("utf-8")).hexdigest()[:8], 16) % 2147480000
     data["base_seed"] = base_seed
 
-    # Clean character visual tags & thumbnail prompt
     if isinstance(data.get("characters"), dict):
         data["characters"] = {k: clean_visual_tags(v) for k, v in data["characters"].items()}
     data["thumbnail_prompt"] = clean_visual_tags(data.get("thumbnail_prompt", ""))
@@ -309,9 +307,14 @@ def main() -> None:
         raise RuntimeError(f"Too few scenes returned ({len(scenes)}). Expected 72-80.")
 
     shouts = 0
+    last_chapter = "The Opening"
     for idx, sc in enumerate(scenes, start=1):
         sc["id"] = idx
         sc["seed"] = base_seed + idx * 31
+        ch = str(sc.get("chapter") or "").strip()
+        if ch:
+            last_chapter = ch
+        sc["chapter"] = last_chapter
         sc["pause_after_s"] = round(min(1.0, max(0.18, float(sc.get("pause_after_s", 0.28)))), 2)
         deliv = str(sc.get("delivery", "calm")).strip().lower()
         if deliv not in ("calm", "whisper", "tension", "shout"):
@@ -329,7 +332,6 @@ def main() -> None:
     ep_json = ep_dir / "episode.json"
     ep_json.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    # Track title to prevent repeats
     if win_title not in past_titles:
         past_titles.append(win_title)
         past_path.write_text(json.dumps(past_titles[-30:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
