@@ -72,7 +72,7 @@ jobs:
             playwright install chromium
           fi
 
-      - name: Generate standalone Hinglish thriller script
+      - name: Generate standalone Hinglish thriller script (Outline + 6 Chapters)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_BACKUP: ${{ secrets.GEMINI_API_KEY_BACKUP }}
@@ -107,10 +107,16 @@ jobs:
           ENABLE_ATMOSPHERE: ${{ vars.ENABLE_ATMOSPHERE }}
         run: python scripts/run_episode.py --episode "$EP" --fade 0.9
 
+      - name: QC thumbnail art with Gemini Vision
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_BACKUP: ${{ secrets.GEMINI_API_KEY_BACKUP }}
+        run: python scripts/qc_thumbnail.py --episode "$EP" || true
+
       - name: Generate clean corner-label thumbnail
         run: python scripts/make_thumbnail.py --episode "$EP" --out "episodes/${EP}/output/thumb_hi.jpg"
 
-      - name: Upload to YouTube (auto SEO tags, chapters, CTA, hashtags & soft SRT)
+      - name: Upload to YouTube (auto SEO tags, chapters, CTA, smart hashtags & soft SRT)
         env:
           YT_TOKEN_HI: ${{ secrets.YT_TOKEN_HI }}
           CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'SHADOW PANEL' }}

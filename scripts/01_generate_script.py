@@ -1,4 +1,4 @@
-"""Generate standalone first-person Hinglish thriller episode.json via multi-step Gemini calls (Outline + 6 focused Chapters)."""
+"""Generate standalone first-person Hinglish thriller episode.json via multi-step Gemini calls (Outline + 6 focused Chapters) with trope rotation memory."""
 import argparse
 import hashlib
 import json
@@ -70,14 +70,36 @@ def load_env(env_path: Path) -> None:
             os.environ[k.strip()] = v.strip().strip('"').strip("'")
 
 
-def load_past_titles(path: Path) -> list[str]:
+def load_past_history(path: Path) -> list[dict]:
+    """Backward-compatible loader supporting both plain title strings and {title, genre, twist, setting} dicts."""
     if not path.exists():
         return []
     try:
         arr = json.loads(path.read_text(encoding="utf-8"))
-        return [str(x).strip() for x in arr if str(x).strip()][-30:]
+        out = []
+        for item in arr[-30:]:
+            if isinstance(item, dict):
+                t = str(item.get("title") or "").strip()
+                if t:
+                    out.append({
+                        "title": t,
+                        "genre": str(item.get("genre") or "").strip(),
+                        "twist": str(item.get("twist") or "").strip(),
+                        "setting": str(item.get("setting") or "").strip(),
+                    })
+            else:
+                t = str(item or "").strip()
+                if t:
+                    out.append({"title": t, "genre": "", "twist": "", "setting": ""})
+        return out
     except Exception:
         return []
+
+
+def pick_fresh(rng: random.SystemRandom, options: list[str], recent_used: list[str]) -> str:
+    blocked = set(x for x in recent_used if x)
+    fresh = [o for o in options if o not in blocked]
+    return rng.choice(fresh if fresh else options)
 
 
 def clean_narration(text: str) -> str:
@@ -175,8 +197,8 @@ PLANNING RULES:
 2. Define **3 unmistakable color-coded characters** (`mc`, `rival`, `ally`) as concise comma-separated Danbooru visual tags (NO prose, NO character names, NO B&W/sketch words).
 3. Give each chapter a locked `location_tags` and `lighting_tags` (vivid full-color lighting: amber/gold lamps, cobalt/cyan night rain, crimson accents, mahogany interiors, deep navy shadows) so all shots inside that chapter look visually continuous like one real episode!
 4. `episode_title`: English curiosity-gap hook ending in `| (Hindi)` (<= 95 chars, ZERO character names, concrete stakes/reversal).
-5. `description`: 2-3 gripping Hinglish hook lines (no spoilers, no hashtags — uploader auto-adds Chapters, CTA, Hashtags).
-6. `tags`: 12-16 targeted YouTube SEO tags (each <= 30 chars).
+5. `description`: 2-3 gripping Hinglish hook lines (no spoilers, no hashtags — uploader auto-adds Chapters, CTA, and story-specific Hashtags).
+6. `tags`: 12-16 targeted YouTube SEO tags (each <= 30 chars, mix of story tropes + Hindi manhwa terms).
 7. `thumbnail_prompt`: ONE unified FULL-COLOR 16:9 Korean manhwa confrontation scene with 2 contrasting characters (left: panicked sweating older man in dark navy suit + red tie; right: calm handsome young black-haired man in black turtleneck smirking coldly across mahogany table), glowing amber chandelier + blue rainy skyline window, flying papers.
 8. NO sci-fi / fantasy slop (no aliens, zombies, lasers, monsters, orbital strikes).
 
@@ -306,23 +328,25 @@ def main() -> None:
     root = Path(__file__).resolve().parent.parent
     load_env(root / ".env")
     past_path = root / "past_titles.json"
-    past_titles = load_past_titles(past_path)
+    history = load_past_history(past_path)
+    past_titles = [h["title"] for h in history]
 
     rng = random.SystemRandom()
+    picked_genre, picked_twist, picked_setting = "", "", ""
     if args.idea.strip():
         idea = args.idea.strip()
     else:
-        genre = rng.choice(GENRES)
-        twist = rng.choice(TWISTS)
-        setting = rng.choice(SETTINGS)
+        picked_genre = pick_fresh(rng, GENRES, [h["genre"] for h in history[-5:]])
+        picked_twist = pick_fresh(rng, TWISTS, [h["twist"] for h in history[-5:]])
+        picked_setting = pick_fresh(rng, SETTINGS, [h["setting"] for h in history[-4:]])
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        print(f"[SCRIPT] Trope rotation -> genre='{picked_genre}' | setting='{picked_setting[:40]}...'", flush=True)
         idea = (
             f"Original standalone dark thriller ({today}, seed {rng.randint(10000, 99999)}). "
-            f"Archetype: {genre}. Setting: {setting}. Core hook: A calm, broke underdog protagonist ends up {twist}. "
+            f"Archetype: {picked_genre}. Setting: {picked_setting}. Core hook: A calm, broke underdog protagonist ends up {picked_twist}. "
             f"Build escalating tension, sharp psychological bluffing, cold internal monologue, and a killer finale twist."
         )
 
-    # Phase 1: Story Bible & 6-Chapter Outline
     outline = call_gemini(
         build_outline_prompt(args.episode, idea, past_titles),
         label="OUTLINE",
@@ -332,7 +356,6 @@ def main() -> None:
     chapters = outline["chapters"][:6]
     char_map = {k: clean_visual_tags(v) for k, v in outline["characters"].items()}
 
-    # Phase 2: Generate each chapter separately so quality stays sharp from scene 1 to finale
     all_scenes: list[dict] = []
     prev_tail: list[str] = []
     shouts_used = 0
@@ -400,6 +423,9 @@ def main() -> None:
         "episode_title": win_title,
         "ranked_titles": ranked,
         "title_variants": outline.get("title_variants") or [],
+        "genre": picked_genre,
+        "twist": picked_twist,
+        "setting": picked_setting,
         "thumbnail_labels": outline.get("thumbnail_labels") or {"left": "FAKE BOSS", "right": "TRUE OWNER", "accent": "COLD REVENGE"},
         "thumbnail_prompt": clean_visual_tags(outline.get("thumbnail_prompt", "")),
         "description": str(outline.get("description") or "").strip(),
@@ -418,9 +444,15 @@ def main() -> None:
     ep_json = ep_dir / "episode.json"
     ep_json.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
+    # Save trope memory so back-to-back episodes rotate genre, twist, and setting
     if win_title not in past_titles:
-        past_titles.append(win_title)
-        past_path.write_text(json.dumps(past_titles[-30:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        history.append({
+            "title": win_title,
+            "genre": picked_genre,
+            "twist": picked_twist,
+            "setting": picked_setting,
+        })
+        past_path.write_text(json.dumps(history[-30:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     total_words = sum(len(s["narration"].split()) for s in all_scenes)
     print(f"[SCRIPT] Saved {ep_json} | {len(chapters)} chapters | {len(all_scenes)} scenes | {total_words} words (~{total_words/148:.1f} min) | title={win_title}", flush=True)

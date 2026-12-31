@@ -1,4 +1,4 @@
-"""Upload rendered Hindi thriller episode MP4 + custom thumbnail + auto SEO description/chapters/hashtags/tags + soft SRT captions to YouTube."""
+"""Upload rendered Hindi thriller episode MP4 + custom thumbnail + auto SEO description/chapters/smart hashtags/tags + soft SRT captions to YouTube."""
 import argparse
 import json
 import os
@@ -17,17 +17,13 @@ FALLBACK_TAGS = [
     "webtoon hindi", "mafia manhwa hindi", "revenge manhwa hindi",
     "audio story hindi", "korean manhwa hindi", "hindi story",
     "dark thriller hindi", "manhwa recap hindi", "storytelling hindi",
-    "billionaire story hindi", "betrayal story hindi", "new manhwa 2026",
-    "manhwa", "webtoon", "hindi", "thriller", "revenge", "ceo revenge hindi",
+    "billionaire story hindi", "betrayal story hindi", "manhwa kahani",
+    "hindi kahaniya", "ceo revenge hindi", "थ्रिलर कहानी",
+    "new manhwa 2026", "manhwa", "webtoon", "hindi", "thriller", "revenge",
 ]
 
-DEFAULT_HASHTAGS = [
-    "#ManhwaHindi",
-    "#HindiThriller",
-    "#WebtoonHindi",
-    "#RevengeManhwa",
-    "#ManhwaExplained",
-]
+CORE_HASHTAGS = ["#ManhwaHindi", "#HindiThriller"]
+GENERIC_TAG_WORDS = {"manhwa", "hindi", "webtoon", "thriller", "story", "stories", "recap", "explained", "in", "audio", "new", "2026", "2025", "dark"}
 
 
 def _yt_tag_len(tags: list[str]) -> int:
@@ -47,10 +43,59 @@ def pack_tags(tags: list[str], max_chars: int = 485) -> list[str]:
     return out
 
 
+def _tag_to_hashtag(tag: str) -> str:
+    words = re.findall(r"[A-Za-z0-9]+", tag)
+    if not words:
+        return ""
+    # Skip generic-only tags so story slots highlight the specific plot trope
+    if all(w.lower() in GENERIC_TAG_WORDS for w in words):
+        return ""
+    words = [w for w in words if w.lower() not in ("in", "the", "of", "and", "to", "a")]
+    if not words or len(words) > 3:
+        return ""
+    slug = "".join(w.capitalize() if len(w) > 2 else w.upper() for w in words)
+    return f"#{slug}" if len(slug) <= 24 else ""
+
+
+def build_smart_hashtags(raw_tags: list[str], existing_hashtags: list[str]) -> list[str]:
+    """Mix 3 story-specific hashtags + 2 core anchor hashtags (5 total max, zero spam)."""
+    story_tags, seen = [], set()
+    core_low = {c.lower() for c in CORE_HASHTAGS}
+
+    for h in existing_hashtags:
+        hl = h.lower()
+        if hl not in core_low and hl not in seen:
+            story_tags.append(h)
+            seen.add(hl)
+        if len(story_tags) >= 3:
+            break
+
+    if len(story_tags) < 3:
+        for t in raw_tags:
+            ht = _tag_to_hashtag(t)
+            if ht and ht.lower() not in core_low and ht.lower() not in seen:
+                story_tags.append(ht)
+                seen.add(ht.lower())
+            if len(story_tags) >= 3:
+                break
+
+    final = []
+    seen_f = set()
+    for h in [*story_tags, *CORE_HASHTAGS, "#WebtoonHindi", "#RevengeStory"]:
+        hl = h.lower()
+        if hl not in seen_f:
+            final.append(h)
+            seen_f.add(hl)
+        if len(final) >= 5:
+            break
+    return final
+
+
 def build_rich_description(
     base_desc: str,
     channel_name: str,
     playlist_name: str,
+    raw_tags: list[str],
     episode_json: str,
     timeline_json: str,
 ) -> str:
@@ -77,17 +122,7 @@ def build_rich_description(
     parts.append("\n".join(cta_lines))
 
     parts.append("Note: Original fictional audio-visual story created for entertainment.")
-
-    merged_hashtags = []
-    seen_h = set()
-    for h in [*DEFAULT_HASHTAGS, *existing_tags]:
-        hl = h.lower()
-        if hl not in seen_h:
-            seen_h.add(hl)
-            merged_hashtags.append(h)
-        if len(merged_hashtags) >= 5:
-            break
-    parts.append(" ".join(merged_hashtags))
+    parts.append(" ".join(build_smart_hashtags(raw_tags, existing_tags)))
 
     return "\n\n".join(parts)[:5000]
 
@@ -119,11 +154,13 @@ def main() -> None:
 
     yt = load_service(Path(args.token))
     channel_name = (args.channel_name or os.environ.get("CHANNEL_NAME") or "SHADOW PANEL").strip()
-    tags = pack_tags([t.strip() for t in args.tags.split(",") if t.strip()])
+    raw_tag_list = [t.strip() for t in args.tags.split(",") if t.strip()]
+    tags = pack_tags(raw_tag_list)
     full_desc = build_rich_description(
         args.description,
         channel_name=channel_name,
         playlist_name=args.playlist,
+        raw_tags=raw_tag_list,
         episode_json=args.episode_json,
         timeline_json=args.timeline_json,
     )
