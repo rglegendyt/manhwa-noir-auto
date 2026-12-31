@@ -1,6 +1,7 @@
-"""Upload rendered Hindi noir episode MP4 + custom thumbnail + soft SRT captions to YouTube."""
+"""Upload rendered Hindi thriller episode MP4 + custom thumbnail + auto SEO description/chapters/hashtags/tags + soft SRT captions to YouTube."""
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 
@@ -15,8 +16,17 @@ FALLBACK_TAGS = [
     "manhwa hindi", "manhwa explained in hindi", "hindi thriller story",
     "webtoon hindi", "mafia manhwa hindi", "revenge manhwa hindi",
     "audio story hindi", "korean manhwa hindi", "hindi story",
-    "manhwa noir", "dark thriller hindi", "manhwa recap hindi",
-    "storytelling hindi", "new manhwa 2026", "manhwa", "webtoon", "hindi", "thriller", "revenge",
+    "dark thriller hindi", "manhwa recap hindi", "storytelling hindi",
+    "billionaire story hindi", "betrayal story hindi", "new manhwa 2026",
+    "manhwa", "webtoon", "hindi", "thriller", "revenge", "ceo revenge hindi",
+]
+
+DEFAULT_HASHTAGS = [
+    "#ManhwaHindi",
+    "#HindiThriller",
+    "#WebtoonHindi",
+    "#RevengeManhwa",
+    "#ManhwaExplained",
 ]
 
 
@@ -35,6 +45,52 @@ def pack_tags(tags: list[str], max_chars: int = 485) -> list[str]:
         out.append(t)
         seen.add(t.lower())
     return out
+
+
+def build_rich_description(
+    base_desc: str,
+    channel_name: str,
+    playlist_name: str,
+    episode_json: str,
+    timeline_json: str,
+) -> str:
+    raw = (base_desc or "").strip()
+    existing_tags = re.findall(r"#[A-Za-z0-9_]+", raw)
+    # Remove trailing hashtag cluster so we can place one clean 5-tag footer
+    body = re.sub(r"(?:\s*#[A-Za-z0-9_]+)+\s*$", "", raw).strip()
+
+    parts = [body] if body else []
+
+    if episode_json and Path(episode_json).exists():
+        chapters = build_chapters_text(
+            Path(episode_json),
+            Path(timeline_json) if timeline_json else None,
+        )
+        if chapters and "00:00" not in body:
+            parts.append(chapters)
+
+    cta_lines = [
+        f"Subscribe to {channel_name} for daily standalone full-color Hindi manhwa thrillers — complete stories, zero cliffhanger waits.",
+    ]
+    if playlist_name:
+        cta_lines.append(f"Binge more in playlist: {playlist_name}")
+    cta_lines.append("Turn on CC for Hinglish subtitles. Like & comment which twist hit hardest!")
+    parts.append("\n".join(cta_lines))
+
+    parts.append("Note: Original fictional audio-visual story created for entertainment.")
+
+    merged_hashtags = []
+    seen_h = set()
+    for h in [*DEFAULT_HASHTAGS, *existing_tags]:
+        hl = h.lower()
+        if hl not in seen_h:
+            seen_h.add(hl)
+            merged_hashtags.append(h)
+        if len(merged_hashtags) >= 5:
+            break
+    parts.append(" ".join(merged_hashtags))
+
+    return "\n\n".join(parts)[:5000]
 
 
 def load_service(token_path: Path):
@@ -58,33 +114,39 @@ def main() -> None:
     parser.add_argument("--episode-json", default="")
     parser.add_argument("--timeline-json", default="")
     parser.add_argument("--playlist", default="")
+    parser.add_argument("--channel-name", default="")
     parser.add_argument("--captions", default="")
     args = parser.parse_args()
 
     yt = load_service(Path(args.token))
+    channel_name = (args.channel_name or os.environ.get("CHANNEL_NAME") or "CRIMSON PANEL").strip()
     tags = pack_tags([t.strip() for t in args.tags.split(",") if t.strip()])
-    full_desc = args.description.strip()
-
-    if args.episode_json and Path(args.episode_json).exists():
-        chapters = build_chapters_text(
-            Path(args.episode_json),
-            Path(args.timeline_json) if args.timeline_json else None,
-        )
-        if chapters and "00:00" not in full_desc:
-            full_desc = f"{full_desc}\n\n{chapters}"
+    full_desc = build_rich_description(
+        args.description,
+        channel_name=channel_name,
+        playlist_name=args.playlist,
+        episode_json=args.episode_json,
+        timeline_json=args.timeline_json,
+    )
 
     body = {
         "snippet": {
             "title": args.title[:100],
-            "description": full_desc[:5000],
+            "description": full_desc,
             "tags": tags,
             "categoryId": "24",
             "defaultLanguage": "hi",
             "defaultAudioLanguage": "hi",
         },
-        "status": {"privacyStatus": args.privacy, "selfDeclaredMadeForKids": False},
+        "status": {
+            "privacyStatus": args.privacy,
+            "selfDeclaredMadeForKids": False,
+            "embeddable": True,
+            "publicStatsViewable": True,
+        },
     }
 
+    print(f"[YT] Uploading with {len(tags)} tags ({_yt_tag_len(tags)}/485 chars) & structured description ({len(full_desc)} chars)...", flush=True)
     media = MediaFileUpload(args.video, chunksize=8 * 1024 * 1024, resumable=True, mimetype="video/mp4")
     req = yt.videos().insert(part="snippet,status", body=body, media_body=media)
     resp = None
@@ -102,7 +164,7 @@ def main() -> None:
 
     if args.playlist:
         try:
-            pid = ensure_playlist(yt, args.playlist, description=f"Standalone Hindi noir manhwa thrillers: {args.playlist}")
+            pid = ensure_playlist(yt, args.playlist, description=f"Standalone full-color Hindi manhwa thrillers by {channel_name}.")
             if pid:
                 add_video_to_playlist(yt, pid, video_id)
                 print(f"[YT] Added to playlist: {args.playlist}", flush=True)

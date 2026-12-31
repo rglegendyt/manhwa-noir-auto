@@ -11,7 +11,7 @@ on:
         required: false
         default: ''
       idea:
-        description: 'Custom noir thriller premise (leave blank for auto standalone story)'
+        description: 'Custom thriller premise (leave blank for auto standalone story)'
         required: false
         default: ''
 
@@ -49,7 +49,7 @@ jobs:
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          python scripts/notify.py --title "Manhwa Noir Run #${{ github.run_number }} Started" --status "started" --message "Trigger: ${{ github.event_name }}"
+          python scripts/notify.py --title "Crimson Panel Run #${{ github.run_number }} Started" --status "started" --message "Trigger: ${{ github.event_name }}"
 
       - name: Install FFmpeg and fonts
         run: |
@@ -102,7 +102,7 @@ jobs:
 
       - name: Master voice & assemble 1080p30 crossfaded MP4 (no burned-in captions)
         env:
-          CHANNEL_NAME: ${{ vars.CHANNEL_NAME }}
+          CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'CRIMSON PANEL' }}
           ENABLE_WATERMARK: ${{ vars.ENABLE_WATERMARK }}
           ENABLE_ATMOSPHERE: ${{ vars.ENABLE_ATMOSPHERE }}
         run: python scripts/run_episode.py --episode "$EP" --fade 0.9
@@ -110,9 +110,10 @@ jobs:
       - name: Generate clean corner-label thumbnail
         run: python scripts/make_thumbnail.py --episode "$EP" --out "episodes/${EP}/output/thumb_hi.jpg"
 
-      - name: Upload to YouTube (Hindi-only, soft SRT captions)
+      - name: Upload to YouTube (auto SEO tags, chapters, CTA, hashtags & soft SRT)
         env:
           YT_TOKEN_HI: ${{ secrets.YT_TOKEN_HI }}
+          CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'CRIMSON PANEL' }}
           PLAYLIST_NAME: ${{ vars.PLAYLIST_NAME }}
         run: |
           mkdir -p secrets
@@ -120,7 +121,7 @@ jobs:
           TITLE=$(python -c "import json, os; ep=os.environ['EP']; print(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8'))['episode_title'])")
           DESC=$(python -c "import json, os; ep=os.environ['EP']; print(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8'))['description'])")
           TAGS=$(python -c "import json, os; ep=os.environ['EP']; print(','.join(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8')).get('tags', [])))")
-          PL="${PLAYLIST_NAME:-Dark Panel HI — Manhwa Thrillers}"
+          PL="${PLAYLIST_NAME:-Crimson Panel — Hindi Manhwa Thrillers}"
           OUT_LOG=$(python scripts/06_upload_youtube.py \
             --token secrets/yt_token_hi.json \
             --video "episodes/${EP}/output/final_${EP}.mp4" \
@@ -128,6 +129,7 @@ jobs:
             --title "$TITLE" \
             --description "$DESC" \
             --tags "$TAGS" \
+            --channel-name "$CHANNEL_NAME" \
             --episode-json "episodes/${EP}/episode.json" \
             --timeline-json "episodes/${EP}/audio/timeline.json" \
             --captions "episodes/${EP}/audio/captions.srt" \
@@ -162,6 +164,6 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
           python scripts/notify.py \
-            --title "Manhwa Noir Run #${{ github.run_number }} (${{ job.status }})" \
+            --title "Crimson Panel Run #${{ github.run_number }} (${{ job.status }})" \
             --status "${{ job.status }}" \
             --links-file summary_links.md

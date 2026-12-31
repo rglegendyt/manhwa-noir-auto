@@ -121,7 +121,10 @@ STRICT STORY & FORMAT RULES:
    - Use `"characters": ["mc", "rival"]` sparingly for confrontation shots, and `"characters": []` for `no humans` object shots or side characters.
 6. **Dramatic pauses:** Set `pause_after_s` to `0.55` to `0.85` right before major plot twists, internal monologues, or chilling quotes; use `0.20` to `0.32` for normal flow.
 7. **Solo narrator delivery (`delivery` field):** `"calm"` (~80%), `"whisper"`, `"tension"`, `"shout"` (max 1–2 climax scenes).
-8. **Title rules:** English curiosity-gap title ending with `| (Hindi)` (<= 95 chars). **ZERO character names** in titles or thumbnail labels!
+8. **Title, Description & SEO Tags rules:**
+   - English curiosity-gap title ending with `| (Hindi)` (<= 95 chars). **ZERO character names** in titles or thumbnail labels!
+   - `description`: 2–3 gripping Hinglish hook lines (no spoilers, no hashtags — our uploader auto-appends Chapters, Channel CTA, and clean Hashtags!).
+   - `tags`: **12 to 16 targeted YouTube SEO tags** (each <= 30 chars, mix of Hindi manhwa search terms + this exact story's tropes like mafia, CEO revenge, betrayal, billionaire, mistaken identity, audio story).
 9. **Visual tag rules (CRITICAL — for SDXL / Illustrious-XL full-color Korean manhwa):**
    - Write every `image_prompt`, `thumbnail_prompt`, and `characters` entry as **concise, comma-separated Danbooru-style visual tags**, NOT prose sentences!
    - **Always start `image_prompt` with subject count**: `1boy, solo`, `1girl, solo`, `2boys`, `1boy, 1girl`, `multiple boys`, or `no humans`.
@@ -147,8 +150,8 @@ Return STRICT valid JSON only (no markdown fences):
     "accent": "COLD REVENGE"
   }},
   "thumbnail_prompt": "2boys, luxury corporate boardroom, floor-to-ceiling glass window, rainy midnight city skyline, cyan and magenta neon lights, warm golden chandelier overhead, mahogany conference table, flying white papers, left side panicked sweating older businessman in dark navy suit and red tie leaning back shocked, right side calm handsome young man with messy black hair in black turtleneck and tailored long coat sitting with cold smirk, intense eye contact, full color, vibrant lighting, dramatic contrast",
-  "description": "Short gripping Hinglish + English YouTube description with hook lines and hashtags (no spoilers)",
-  "tags": ["manhwa hindi", "hindi story", "manhwa explained in hindi", "thriller story hindi", "webtoon hindi", "revenge manhwa"],
+  "description": "एक आम इंसान जिसे सबने कमज़ोर समझकर धोखा दिया... लेकिन उस बारिश वाली रात को एक चाल ने सब कुछ पलट दिया।\\n\\nसुनिए यह standalone dark-thriller Korean manhwa story पूरी Hindi narration के साथ — बिना किसी Part 2 के इंतज़ार के!",
+  "tags": ["manhwa hindi", "manhwa explained in hindi", "hindi thriller story", "revenge manhwa hindi", "webtoon hindi", "billionaire story hindi", "betrayal story hindi", "korean manhwa hindi", "dark thriller hindi", "audio story hindi", "mafia manhwa hindi", "ceo revenge hindi", "hindi story", "manhwa recap hindi"],
   "fps": 30,
   "width": 1920,
   "height": 1080,
