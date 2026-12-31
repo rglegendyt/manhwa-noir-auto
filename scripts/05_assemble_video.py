@@ -1,4 +1,4 @@
-"""Assemble 1080p30 MP4: dynamic anti-jitter Ken Burns, chapter-aware transitions (fade / fadeblack), subtle animated rain atmosphere, vibrant color grade, optional logo watermark, ZERO burned-in captions."""
+"""Assemble 1080p30 MP4: dynamic anti-jitter Ken Burns, chapter-aware transitions (fade / fadeblack), subtle animated rain atmosphere, vibrant color grade, optional logo watermark (off by default), ZERO burned-in captions."""
 import argparse
 import json
 import os
@@ -205,7 +205,8 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
     merged_video = cur_items[0]["path"]
     logo_path = root / "assets" / "logo.png"
     rain_path = root / "assets" / "rain_overlay.mp4"
-    wm_on = logo_path.exists() and os.environ.get("ENABLE_WATERMARK", "true").strip().lower() not in ("0", "false", "no", "off")
+    # Watermark disabled by default so YouTube Studio's clickable watermark can be used without overlap
+    wm_on = logo_path.exists() and os.environ.get("ENABLE_WATERMARK", "false").strip().lower() in ("1", "true", "yes", "on")
     atm_on = rain_path.exists() and os.environ.get("ENABLE_ATMOSPHERE", "true").strip().lower() not in ("0", "false", "no", "off")
     final_mp4 = out_dir / f"final_{episode_dir.name}.mp4"
 
@@ -222,7 +223,6 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
         cur_v = "vatm"
         idx_in += 1
 
-    # Smooth opening fade-in & ending fade-to-black like a real episode
     fc_parts.append(f"[{cur_v}]fade=t=in:st=0:d=1.2,fade=t=out:st={fade_out_st:.2f}:d=1.8[vfaded]")
     cur_v = "vfaded"
 
