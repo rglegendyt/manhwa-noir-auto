@@ -1,1 +1,36 @@
-[]
+[
+  {
+    "video_id": "oQoMGhiaIB8",
+    "episode_id": "ep_20261231",
+    "published_at": "2026-12-31T14:50:43.523794+00:00",
+    "status": "testing",
+    "current_idx": 0,
+    "variants": [
+      {
+        "title": "His Fiancee Left Him For The Boss But He Was The Secret Owner | (Hindi)",
+        "start_at": "2026-12-31T14:50:43.523794+00:00",
+        "start_views": 0,
+        "views_gained": null,
+        "hours": null,
+        "vph": null
+      },
+      {
+        "title": "The Broke Intern Who Triggered A $500 Million Debt Trap | (Hindi)",
+        "start_at": null,
+        "start_views": null,
+        "views_gained": null,
+        "hours": null,
+        "vph": null
+      },
+      {
+        "title": "They Framed Him At The Gala But He Already Owned Their Entire Debt | (Hindi)",
+        "start_at": null,
+        "start_views": null,
+        "views_gained": null,
+        "hours": null,
+        "vph": null
+      }
+    ],
+    "winner_title": null
+  }
+]
