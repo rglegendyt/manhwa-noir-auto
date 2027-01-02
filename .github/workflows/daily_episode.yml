@@ -107,10 +107,8 @@ jobs:
           TTS_SPEAKER: ${{ vars.TTS_SPEAKER }}
         run: python scripts/run_kaggle_batch.py --episode "$EP"
 
-      - name: Master voice & assemble 1080p30 crossfaded MP4 (no burned-in captions)
+      - name: Master voice & assemble 1080p30 crossfaded MP4 (no burned-in captions or watermark)
         env:
-          CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'NoirFrame Manhwa' }}
-          ENABLE_WATERMARK: ${{ vars.ENABLE_WATERMARK }}
           ENABLE_ATMOSPHERE: ${{ vars.ENABLE_ATMOSPHERE }}
         run: python scripts/run_episode.py --episode "$EP" --fade 0.9
 
@@ -135,7 +133,6 @@ jobs:
         env:
           YT_TOKEN_HI: ${{ secrets.YT_TOKEN_HI }}
           CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'NoirFrame Manhwa' }}
-          PLAYLIST_NAME: ${{ vars.PLAYLIST_NAME }}
           INPUT_PRIVACY: ${{ github.event.inputs.privacy || 'public' }}
           TITLE_TEST_HOURS: ${{ vars.TITLE_TEST_HOURS || '48' }}
           TITLE_TEST_MIN_VIEWS: ${{ vars.TITLE_TEST_MIN_VIEWS || '30' }}
@@ -151,7 +148,6 @@ jobs:
           TITLE=$(python -c "import json, os; ep=os.environ['EP']; print(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8'))['episode_title'])")
           DESC=$(python -c "import json, os; ep=os.environ['EP']; print(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8'))['description'])")
           TAGS=$(python -c "import json, os; ep=os.environ['EP']; print(','.join(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8')).get('tags', [])))")
-          PL="${PLAYLIST_NAME:-NoirFrame Manhwa - Hindi Manhwa Thrillers}"
           OUT_LOG=$(python scripts/06_upload_youtube.py \
             --token secrets/yt_token_hi.json \
             --video "episodes/${EP}/output/final_${EP}.mp4" \
@@ -170,8 +166,7 @@ jobs:
             --timeline-json "episodes/${EP}/audio/timeline.json" \
             --captions "episodes/${EP}/audio/captions.srt" \
             --captions-en "episodes/${EP}/audio/captions_en.srt" \
-            --title-tests title_tests.json \
-            --playlist "$PL")
+            --title-tests title_tests.json)
           echo "$OUT_LOG"
           URL=$(echo "$OUT_LOG" | grep -oE 'https://youtu.be/[A-Za-z0-9_-]+' | tail -n 1 || true)
           echo "VIDEO_URL=$URL" >> "$GITHUB_ENV"

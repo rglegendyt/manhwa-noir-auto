@@ -12,7 +12,7 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-from youtube_extras import add_video_to_playlist, build_chapters_text, ensure_playlist
+from youtube_extras import build_chapters_text
 
 FALLBACK_TAGS = [
     "manhwa hindi", "manhwa explained in hindi", "hindi thriller story",
@@ -96,7 +96,6 @@ def build_smart_hashtags(raw_tags: list[str], existing_hashtags: list[str]) -> l
 def build_rich_description(
     base_desc: str,
     channel_name: str,
-    playlist_name: str,
     raw_tags: list[str],
     episode_json: str,
     timeline_json: str,
@@ -116,11 +115,10 @@ def build_rich_description(
             parts.append(chapters)
 
     cta_lines = [
-        f"Subscribe to {channel_name} for daily standalone full-color Hindi manhwa thrillers — complete stories, zero cliffhanger waits.",
+        f"Subscribe to {channel_name} — every day, 1 complete standalone full-color Hindi dark-thriller manhwa story (no Part 2 cliffhangers).",
+        "New video daily: 7:30–8:30 PM IST",
+        "Subtitles: Turn on CC for Hinglish or English. Comment which twist caught you off guard!",
     ]
-    if playlist_name:
-        cta_lines.append(f"Binge more in playlist: {playlist_name}")
-    cta_lines.append("Turn on CC for Hinglish or English subtitles. Like & comment which twist hit hardest!")
     parts.append("\n".join(cta_lines))
 
     parts.append("Note: Original fictional AI-assisted audio-visual story created for entertainment.")
@@ -279,7 +277,6 @@ def main() -> None:
     parser.add_argument("--privacy", default="public", choices=["public", "unlisted", "private"])
     parser.add_argument("--episode-json", default="")
     parser.add_argument("--timeline-json", default="")
-    parser.add_argument("--playlist", default="")
     parser.add_argument("--channel-name", default="")
     parser.add_argument("--captions", default="")
     parser.add_argument("--captions-en", default="")
@@ -293,7 +290,6 @@ def main() -> None:
     full_desc = build_rich_description(
         args.description,
         channel_name=channel_name,
-        playlist_name=args.playlist,
         raw_tags=raw_tag_list,
         episode_json=args.episode_json,
         timeline_json=args.timeline_json,
@@ -335,15 +331,6 @@ def main() -> None:
             print(f"[YT] Thumbnail set from {thumb_p.name}", flush=True)
         except Exception as te:
             print(f"[YT] Thumbnail skipped (channel may be unverified for custom thumbnails): {te}", flush=True)
-
-    if args.playlist:
-        try:
-            pid = ensure_playlist(yt, args.playlist, description=f"Standalone full-color Hindi manhwa thrillers by {channel_name}.")
-            if pid:
-                add_video_to_playlist(yt, pid, video_id)
-                print(f"[YT] Added to playlist: {args.playlist}", flush=True)
-        except Exception as e:
-            print(f"[YT] Playlist skipped: {e}", flush=True)
 
     if args.captions:
         upload_caption(yt, video_id, Path(args.captions), language="hi", name="Hinglish (CC)")

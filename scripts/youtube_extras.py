@@ -1,4 +1,4 @@
-"""Shared YouTube metadata helpers: auto chapters, CTR title scoring, and playlist helpers."""
+"""Shared YouTube metadata helpers: auto chapters and CTR title scoring."""
 import json
 import re
 from pathlib import Path
@@ -113,45 +113,3 @@ def pick_best_variant(candidates: list[str], fallback: str) -> tuple[str, list[d
         reverse=True,
     )
     return ranked[0]["text"], ranked
-
-
-def ensure_playlist(yt, title: str, description: str = "") -> str | None:
-    if not title:
-        return None
-    resp = yt.playlists().list(part="snippet", mine=True, maxResults=50).execute()
-    for item in resp.get("items", []):
-        if item.get("snippet", {}).get("title", "").strip().lower() == title.strip().lower():
-            return item["id"]
-    created = yt.playlists().insert(
-        part="snippet,status",
-        body={
-            "snippet": {"title": title[:150], "description": description[:5000]},
-            "status": {"privacyStatus": "public"},
-        },
-    ).execute()
-    return created.get("id")
-
-
-def add_video_to_playlist(yt, playlist_id: str, video_id: str) -> None:
-    try:
-        existing = yt.playlistItems().list(
-            part="contentDetails", playlistId=playlist_id, videoId=video_id, maxResults=1
-        ).execute()
-    except Exception:
-        existing = {}
-    if existing.get("items"):
-        return
-    try:
-        yt.playlistItems().insert(
-            part="snippet",
-            body={
-                "snippet": {
-                    "playlistId": playlist_id,
-                    "resourceId": {"kind": "youtube#video", "videoId": video_id},
-                }
-            },
-        ).execute()
-    except Exception as e:
-        if "409" in str(e) or "already exists" in str(e).lower():
-            return
-        raise

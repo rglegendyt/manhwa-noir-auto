@@ -1,57 +1,13 @@
-"""Generate transparent noir watermark badge, subtle rainy thriller ambient drone, and lightweight rain-streak overlay loop."""
-import os
+"""Generate subtle rainy thriller ambient drone and lightweight rain-streak overlay loop."""
 import shutil
 import subprocess
 import wave
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter
 
 SAMPLE_RATE = 44100
-
-
-def load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    for c in (
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/system/fonts/Roboto-Bold.ttf",
-        "C:/Windows/Fonts/arialbd.ttf",
-    ):
-        if Path(c).exists():
-            return ImageFont.truetype(c, size)
-    return ImageFont.load_default()
-
-
-def make_logo(out_path: Path, text: str = "NF") -> None:
-    """Create a subtle, semi-transparent bottom-right watermark badge (180x180)."""
-    size = 180
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    pad = 14
-    draw.ellipse(
-        [(pad, pad), (size - pad, size - pad)],
-        fill=(12, 16, 24, 175),
-        outline=(218, 175, 86, 210),
-        width=5,
-    )
-    inner = 26
-    draw.ellipse(
-        [(inner, inner), (size - inner, size - inner)],
-        outline=(218, 175, 86, 95),
-        width=2,
-    )
-    initials = "".join(w[0] for w in text.split()[:2]).upper() or "NF"
-    f = load_font(62)
-    bb = draw.textbbox((0, 0), initials, font=f)
-    tw, th = bb[2] - bb[0], bb[3] - bb[1]
-    draw.text(
-        ((size - tw) // 2 - bb[0], (size - th) // 2 - bb[1]),
-        initials,
-        fill=(242, 214, 148, 225),
-        font=f,
-    )
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(out_path, "PNG")
 
 
 def make_ambient_tension(out_path: Path, seconds: float = 36.0) -> None:
@@ -137,13 +93,8 @@ def make_rain_overlay(out_path: Path, width: int = 640, height: int = 360, fps: 
 
 def main() -> None:
     root = Path(__file__).resolve().parent.parent
-    channel_name = os.environ.get("CHANNEL_NAME", "NoirFrame Manhwa").strip() or "NoirFrame Manhwa"
-    logo_path = root / "assets" / "logo.png"
     amb_path = root / "assets" / "ambient_tension.wav"
     rain_path = root / "assets" / "rain_overlay.mp4"
-    if not logo_path.exists():
-        make_logo(logo_path, channel_name)
-        print(f"[ASSETS] Created {logo_path}")
     if not amb_path.exists():
         make_ambient_tension(amb_path)
         print(f"[ASSETS] Created {amb_path}")

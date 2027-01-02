@@ -1,4 +1,4 @@
-"""Assemble 1080p30 MP4: dynamic anti-jitter Ken Burns, chapter-aware transitions (fade / fadeblack), subtle animated rain atmosphere, vibrant color grade, optional logo watermark (off by default), ZERO burned-in captions."""
+"""Assemble 1080p30 MP4: dynamic anti-jitter Ken Burns, chapter-aware transitions (fade / fadeblack), subtle animated rain atmosphere, vibrant color grade, ZERO burned-in captions or watermarks."""
 import argparse
 import json
 import os
@@ -207,10 +207,7 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
         pass_idx += 1
 
     merged_video = cur_items[0]["path"]
-    logo_path = root / "assets" / "logo.png"
     rain_path = root / "assets" / "rain_overlay.mp4"
-    # Watermark disabled by default so YouTube Studio's clickable watermark can be used without overlap
-    wm_on = logo_path.exists() and os.environ.get("ENABLE_WATERMARK", "false").strip().lower() in ("1", "true", "yes", "on")
     atm_on = rain_path.exists() and os.environ.get("ENABLE_ATMOSPHERE", "true").strip().lower() not in ("0", "false", "no", "off")
     final_mp4 = out_dir / f"final_{episode_dir.name}.mp4"
 
@@ -230,13 +227,6 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
     fc_parts.append(f"[{cur_v}]fade=t=in:st=0:d=1.2,fade=t=out:st={fade_out_st:.2f}:d=1.8[vfaded]")
     cur_v = "vfaded"
 
-    if wm_on:
-        inputs += ["-i", str(logo_path)]
-        fc_parts.append(f"[{idx_in}:v]scale=110:-1,format=rgba,colorchannelmixer=aa=0.82[wm]")
-        fc_parts.append(f"[{cur_v}][wm]overlay=W-w-30:H-h-30[vfinal]")
-        cur_v = "vfinal"
-        idx_in += 1
-
     audio_idx = idx_in
     inputs += ["-i", str(master_wav)]
     fc_parts.append(
@@ -255,7 +245,7 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
         str(final_mp4),
     ]
 
-    print(f"[ASM] Final encode (rain_fx={atm_on}, watermark={wm_on}) & muxing mastered narration...", flush=True)
+    print(f"[ASM] Final encode (rain_fx={atm_on}) & muxing mastered narration...", flush=True)
     run_cmd(cmd, label="final_mux")
     print(f"[ASM] Done! {final_mp4} ({final_mp4.stat().st_size // (1024 * 1024)} MB)", flush=True)
     return final_mp4
