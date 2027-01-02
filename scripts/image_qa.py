@@ -30,17 +30,17 @@ def _detect_panel_splits(gray: np.ndarray) -> tuple[int, int]:
                 in_band = False
         return splits
 
-    col_p75 = np.percentile(gx, 72, axis=0)
+    col_p28 = np.percentile(gx, 28, axis=0)
     col_mean_g = gray.mean(axis=0)
     col_std_g = gray.std(axis=0)
     v_flat = (col_std_g < 9.0) & ((col_mean_g > 238.0) | (col_mean_g < 14.0))
-    v_splits = _count_peaks(col_p75, v_flat[:-1], int(w * 0.15), int(w * 0.85))
+    v_splits = _count_peaks(col_p28, v_flat[:-1], int(w * 0.15), int(w * 0.85))
 
-    row_p75 = np.percentile(gy, 72, axis=1)
+    row_p28 = np.percentile(gy, 28, axis=1)
     row_mean_g = gray.mean(axis=1)
     row_std_g = gray.std(axis=1)
     h_flat = (row_std_g < 9.0) & ((row_mean_g > 238.0) | (row_mean_g < 14.0))
-    h_splits = _count_peaks(row_p75, h_flat[:-1], int(h * 0.15), int(h * 0.85))
+    h_splits = _count_peaks(row_p28, h_flat[:-1], int(h * 0.15), int(h * 0.85))
     return v_splits, h_splits
 
 
