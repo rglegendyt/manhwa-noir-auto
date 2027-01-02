@@ -17,10 +17,10 @@ FONT_URLS = {
 }
 SYSTEM_FONT_CANDIDATES = (
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/system/fonts/Roboto-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
     "C:/Windows/Fonts/impact.ttf",
     "C:/Windows/Fonts/arialbd.ttf",
-    "/system/fonts/Roboto-Bold.ttf",
 )
 
 
@@ -34,7 +34,7 @@ def _ensure_font_file(filename: str) -> Path | None:
         return None
     try:
         cache_dir.mkdir(parents=True, exist_ok=True)
-        req = urllib.request.Request(url, headers={"User-Agent": "ShadowPanelThumb/1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "NoirFrameThumb/1.0"})
         with urllib.request.urlopen(req, timeout=15) as resp:
             raw = resp.read()
         if len(raw) > 10_000:

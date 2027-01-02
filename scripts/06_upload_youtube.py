@@ -287,7 +287,7 @@ def main() -> None:
     args = parser.parse_args()
 
     yt = load_service(Path(args.token))
-    channel_name = (args.channel_name or os.environ.get("CHANNEL_NAME") or "SHADOW PANEL").strip()
+    channel_name = (args.channel_name or os.environ.get("CHANNEL_NAME") or "NoirFrame Manhwa").strip()
     raw_tag_list = [t.strip() for t in args.tags.split(",") if t.strip()]
     tags = pack_tags(raw_tag_list)
     full_desc = build_rich_description(

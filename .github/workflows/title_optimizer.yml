@@ -81,7 +81,7 @@ jobs:
           if [ -s title_opt_summary.md ]; then
             cat title_opt_summary.md >> "$GITHUB_STEP_SUMMARY"
             python scripts/notify.py \
-              --title "Shadow Panel A/B Optimizer" \
+              --title "NoirFrame Manhwa A/B Optimizer" \
               --status "success" \
               --links-file title_opt_summary.md
           fi

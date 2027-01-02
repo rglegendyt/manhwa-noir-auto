@@ -2,7 +2,7 @@ name: Daily Hindi Noir Manhwa Episode
 
 on:
   schedule:
-    # Starts daily at 12:30 UTC (6:00 PM IST) so uploads land ~7:15-7:45 PM IST (India prime time)
+    # Starts daily at 12:30 UTC (6:00 PM IST) so uploads land ~7:30-8:30 PM IST (India prime time)
     - cron: '30 12 * * *'
   workflow_dispatch:
     inputs:
@@ -14,6 +14,15 @@ on:
         description: 'Custom thriller premise (leave blank for auto standalone story)'
         required: false
         default: ''
+      privacy:
+        description: 'YouTube privacy status (use unlisted for test runs)'
+        required: false
+        default: 'public'
+        type: choice
+        options:
+          - public
+          - unlisted
+          - private
 
 permissions:
   contents: write
@@ -50,7 +59,7 @@ jobs:
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          python scripts/notify.py --title "Shadow Panel Run #${{ github.run_number }} Started" --status "started" --message "Trigger: ${{ github.event_name }}"
+          python scripts/notify.py --title "NoirFrame Manhwa Run #${{ github.run_number }} Started" --status "started" --message "Trigger: ${{ github.event_name }}"
 
       - name: Install FFmpeg and fonts
         run: |
@@ -100,7 +109,7 @@ jobs:
 
       - name: Master voice & assemble 1080p30 crossfaded MP4 (no burned-in captions)
         env:
-          CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'SHADOW PANEL' }}
+          CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'NoirFrame Manhwa' }}
           ENABLE_WATERMARK: ${{ vars.ENABLE_WATERMARK }}
           ENABLE_ATMOSPHERE: ${{ vars.ENABLE_ATMOSPHERE }}
         run: python scripts/run_episode.py --episode "$EP" --fade 0.9
@@ -125,18 +134,24 @@ jobs:
       - name: Upload to YouTube (SEO tags, chapters, smart hashtags, Hinglish + English CC, title & thumb A/B test)
         env:
           YT_TOKEN_HI: ${{ secrets.YT_TOKEN_HI }}
-          CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'SHADOW PANEL' }}
+          CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'NoirFrame Manhwa' }}
           PLAYLIST_NAME: ${{ vars.PLAYLIST_NAME }}
+          INPUT_PRIVACY: ${{ github.event.inputs.privacy || 'public' }}
           TITLE_TEST_HOURS: ${{ vars.TITLE_TEST_HOURS || '48' }}
           TITLE_TEST_MIN_VIEWS: ${{ vars.TITLE_TEST_MIN_VIEWS || '30' }}
           TITLE_TEST_MAX_HOURS: ${{ vars.TITLE_TEST_MAX_HOURS || '168' }}
         run: |
           mkdir -p secrets
           printf '%s' "$YT_TOKEN_HI" > secrets/yt_token_hi.json
+          PRIVACY="$INPUT_PRIVACY"
+          case "$PRIVACY" in
+            public|unlisted|private) ;;
+            *) PRIVACY="public" ;;
+          esac
           TITLE=$(python -c "import json, os; ep=os.environ['EP']; print(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8'))['episode_title'])")
           DESC=$(python -c "import json, os; ep=os.environ['EP']; print(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8'))['description'])")
           TAGS=$(python -c "import json, os; ep=os.environ['EP']; print(','.join(json.load(open(f'episodes/{ep}/episode.json', encoding='utf-8')).get('tags', [])))")
-          PL="${PLAYLIST_NAME:-Shadow Panel - Hindi Manhwa Thrillers}"
+          PL="${PLAYLIST_NAME:-NoirFrame Manhwa - Hindi Manhwa Thrillers}"
           OUT_LOG=$(python scripts/06_upload_youtube.py \
             --token secrets/yt_token_hi.json \
             --video "episodes/${EP}/output/final_${EP}.mp4" \
@@ -149,6 +164,7 @@ jobs:
             --title "$TITLE" \
             --description "$DESC" \
             --tags "$TAGS" \
+            --privacy "$PRIVACY" \
             --channel-name "$CHANNEL_NAME" \
             --episode-json "episodes/${EP}/episode.json" \
             --timeline-json "episodes/${EP}/audio/timeline.json" \
@@ -161,6 +177,7 @@ jobs:
           echo "VIDEO_URL=$URL" >> "$GITHUB_ENV"
           echo "- **Episode:** ${EP}" > summary_links.md
           echo "- **Title:** ${TITLE}" >> summary_links.md
+          echo "- **Privacy:** ${PRIVACY}" >> summary_links.md
           echo "- **YouTube:** ${URL}" >> summary_links.md
           cat summary_links.md >> "$GITHUB_STEP_SUMMARY"
 
@@ -188,6 +205,6 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
           python scripts/notify.py \
-            --title "Shadow Panel Run #${{ github.run_number }} (${{ job.status }})" \
+            --title "NoirFrame Manhwa Run #${{ github.run_number }} (${{ job.status }})" \
             --status "${{ job.status }}" \
             --links-file summary_links.md
