@@ -36,3 +36,47 @@ jobs:
         run: |
           python scripts/init_assets.py
           ls -lh assets/
+      - name: Self-test image_qa deterministic checks (clean, grid, grayscale, dark)
+        run: |
+          python - <<'PY'
+          import sys
+          import numpy as np
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+          sys.path.insert(0, 'scripts')
+          from image_qa import check_image_quality
+
+          rng = np.random.default_rng(7)
+          arr = np.zeros((720, 1280, 3), dtype=np.uint8)
+          arr[:, :, 0] = np.linspace(30, 210, 1280, dtype=np.uint8)[None, :]
+          arr[:, :, 1] = np.linspace(45, 160, 720, dtype=np.uint8)[:, None]
+          arr[:, :, 2] = 180
+          arr = np.clip(arr.astype(np.int16) + rng.integers(-28, 28, size=arr.shape), 0, 255).astype(np.uint8)
+          im_ok = Image.fromarray(arr)
+          d = ImageDraw.Draw(im_ok)
+          for x in range(60, 1220, 140):
+              d.ellipse((x, 120, x + 90, 480), fill=(220, 110, 60), outline=(25, 25, 35), width=4)
+          im_ok.save('qa_ok.png')
+          r_ok = check_image_quality('qa_ok.png')
+          assert r_ok['ok'], f'clean image failed: {r_ok}'
+
+          im_grid = im_ok.copy()
+          dg = ImageDraw.Draw(im_grid)
+          dg.rectangle((634, 0, 646, 720), fill=(0, 0, 0))
+          dg.rectangle((0, 354, 1280, 366), fill=(0, 0, 0))
+          im_grid.save('qa_grid.png')
+          r_grid = check_image_quality('qa_grid.png')
+          assert not r_grid['ok'] and any('panel_grid' in x for x in r_grid['issues']), f'grid not caught: {r_grid}'
+
+          im_ok.convert('L').convert('RGB').save('qa_gray.png')
+          r_gray = check_image_quality('qa_gray.png')
+          assert not r_gray['ok'] and 'grayscale_or_sketch' in r_gray['issues'], f'gray not caught: {r_gray}'
+
+          Image.fromarray(rng.integers(0, 8, (720, 1280, 3), dtype=np.uint8)).save('qa_dark.png')
+          r_dark = check_image_quality('qa_dark.png')
+          assert not r_dark['ok'] and 'too_dark' in r_dark['issues'] and 'blank_or_flat' in r_dark['issues'], f'dark not caught: {r_dark}'
+
+          for f in ('qa_ok.png', 'qa_grid.png', 'qa_gray.png', 'qa_dark.png'):
+              Path(f).unlink(missing_ok=True)
+          print('image_qa self-test OK:', r_ok['score'], r_grid['issues'], r_gray['issues'], r_dark['issues'])
+          PY

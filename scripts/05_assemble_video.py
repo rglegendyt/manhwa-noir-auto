@@ -35,11 +35,11 @@ def render_clip(
     motion_mode: int,
     intense: bool,
 ) -> None:
-    """Render one smooth, jitter-free Ken Burns clip (zoom-in, zoom-out, pan-L->R, pan-R->L)."""
+    """Render one smooth, jitter-free Ken Burns clip (zoom-in, zoom-out, pan-L->R, pan-R->L, drift-up)."""
     frames = max(int(round(dur * fps)), fps)
     up_w, up_h = 2688, 1536
-    delta = 0.17 if intense else 0.12
-    mode = motion_mode % 4
+    delta = 0.16 if intense else 0.11
+    mode = motion_mode % 5
     if mode == 0:
         z_expr = f"min(1.0+{delta:.2f}*on/{frames},{1.0 + delta:.2f})"
         x_expr = "iw/2-(iw/zoom/2)"
@@ -52,16 +52,20 @@ def render_clip(
         z_expr = f"{1.12 if not intense else 1.15:.2f}"
         x_expr = f"(iw-iw/zoom)*on/{frames}"
         y_expr = "ih/2-(ih/zoom/2)"
-    else:
+    elif mode == 3:
         z_expr = f"{1.12 if not intense else 1.15:.2f}"
         x_expr = f"(iw-iw/zoom)*(1-on/{frames})"
         y_expr = "ih/2-(ih/zoom/2)"
+    else:
+        z_expr = f"min(1.04+{delta:.2f}*on/{frames},{1.04 + delta:.2f})"
+        x_expr = "iw/2-(iw/zoom/2)"
+        y_expr = f"(ih-ih/zoom)*(1-on/{frames})"
 
     vf = (
-        f"scale={up_w}:{up_h}:force_original_aspect_ratio=increase,"
-        f"crop={up_w}:{up_h},"
+        f"scale={up_w}:{up_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"crop={up_w}:{up_h},unsharp=5:5:0.35:3:3:0.0,"
         f"zoompan=z='{z_expr}':x='{x_expr}':y='{y_expr}':d={frames}:s={width}x{height}:fps={fps},"
-        f"setsar=1,eq=contrast=1.07:saturation=1.15:brightness=0.01,"
+        f"setsar=1,eq=contrast=1.06:saturation=1.12:brightness=0.00,vignette=angle=PI/5.2,"
         f"fps={fps},format=yuv420p"
     )
     cmd = [
@@ -235,13 +239,16 @@ def assemble(episode_dir: Path, fade_dur: float = 0.9) -> Path:
 
     audio_idx = idx_in
     inputs += ["-i", str(master_wav)]
+    fc_parts.append(
+        f"[{audio_idx}:a]afade=t=in:st=0:d=0.35,afade=t=out:st={fade_out_st:.2f}:d=1.8[afaded]"
+    )
 
     cmd = [
-        "ffmpeg", "-y",
+        "ffmpeg", "-y", "-fflags", "+genpts",
         *inputs,
         "-filter_complex", ";".join(fc_parts),
-        "-map", f"[{cur_v}]", "-map", f"{audio_idx}:a",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-map", f"[{cur_v}]", "-map", "[afaded]",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
         "-movflags", "+faststart",
         "-shortest",

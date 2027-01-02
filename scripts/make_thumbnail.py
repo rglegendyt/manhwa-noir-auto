@@ -206,8 +206,8 @@ def render_thumbnail(
         l_border = (255, 212, 71, 145)
         l_glow = (255, 200, 60, 120)
     left_plate = _make_text_plate(
-        l_lines, font_size=56, bg_rgba=(8, 10, 14, 212), border_rgba=l_border,
-        angle=4.0, glow_rgba=l_glow,
+        l_lines, font_size=50, bg_rgba=(8, 10, 14, 212), border_rgba=l_border,
+        angle=3.0, pad_x=18, pad_y=9, glow_rgba=l_glow,
     )
     canvas.alpha_composite(left_plate, (10, 4))
 
@@ -222,8 +222,8 @@ def render_thumbnail(
         r_border = (255, 68, 82, 160)
         r_glow = (255, 48, 64, 125)
     right_plate = _make_text_plate(
-        r_lines, font_size=54, bg_rgba=(8, 10, 14, 215), border_rgba=r_border,
-        angle=2.0, glow_rgba=r_glow,
+        r_lines, font_size=48, bg_rgba=(8, 10, 14, 215), border_rgba=r_border,
+        angle=2.0, pad_x=18, pad_y=9, glow_rgba=r_glow,
     )
     canvas.alpha_composite(right_plate, (1280 - right_plate.width - 8, 720 - right_plate.height - 4))
 
@@ -233,24 +233,24 @@ def render_thumbnail(
         a_lines = [(w, (255, 255, 255, 255)) for w in a_words]
         acc_bg = (212, 24, 38, 240) if not is_b else (12, 124, 168, 240)
         acc_plate = _make_text_plate(
-            a_lines, font_size=34, bg_rgba=acc_bg, border_rgba=(16, 10, 14, 255),
-            angle=-3.0, pad_x=18, pad_y=10, radius=8, stroke_w=4, border_w=3,
+            a_lines, font_size=30, bg_rgba=acc_bg, border_rgba=(16, 10, 14, 255),
+            angle=-2.5, pad_x=16, pad_y=8, radius=8, stroke_w=4, border_w=3,
         )
         canvas.alpha_composite(acc_plate, (1280 - acc_plate.width - 10, 6))
 
     # Bottom-left slanted crimson HINDI ribbon
     hindi_plate = _make_text_plate(
         [("HINDI", (255, 255, 255, 255))],
-        font_size=52,
+        font_size=42,
         bg_rgba=(222, 26, 38, 245),
         border_rgba=(14, 7, 8, 255),
-        angle=3.0,
+        angle=2.5,
         skew_x=0.14,
-        pad_x=24,
-        pad_y=9,
+        pad_x=20,
+        pad_y=7,
         radius=8,
         stroke_w=4,
-        border_w=4,
+        border_w=3,
     )
     canvas.alpha_composite(hindi_plate, (8, 720 - hindi_plate.height - 2))
 
