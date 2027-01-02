@@ -330,8 +330,11 @@ def main() -> None:
     thumb_p = Path(args.thumbnail) if args.thumbnail else None
     thumb_b_p = Path(args.thumbnail_b) if args.thumbnail_b else None
     if thumb_p and thumb_p.exists():
-        yt.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(str(thumb_p))).execute()
-        print(f"[YT] Thumbnail set from {thumb_p.name}", flush=True)
+        try:
+            yt.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(str(thumb_p))).execute()
+            print(f"[YT] Thumbnail set from {thumb_p.name}", flush=True)
+        except Exception as te:
+            print(f"[YT] Thumbnail skipped (channel may be unverified for custom thumbnails): {te}", flush=True)
 
     if args.playlist:
         try:
