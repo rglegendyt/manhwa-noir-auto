@@ -1,0 +1,38 @@
+name: Smoke Check (Zero Quota)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - name: Install minimal dependencies
+        run: pip install pillow numpy edge-tts
+      - name: Compile Python scripts & validate JSON/notebook workers
+        run: |
+          python -m py_compile scripts/*.py
+          python - << 'EOF'
+          import json
+          nb = json.load(open("kaggle_t4x2_generate.ipynb", encoding="utf-8"))
+          json.load(open("past_titles.json", encoding="utf-8"))
+          json.load(open("title_tests.json", encoding="utf-8"))
+          src = "".join(nb["cells"][1]["source"])
+          compile(src, "kaggle_cell_1", "exec")
+          tail = src.split("AUD_DIR.mkdir(parents=True, exist_ok=True)\n", 1)[1]
+          workers_only = tail.split("Path('/kaggle/working/img_worker.py')", 1)[0]
+          ns = {}
+          exec(workers_only, ns)
+          compile(ns["img_worker"], "img_worker.py", "exec")
+          compile(ns["tts_worker"], "tts_worker.py", "exec")
+          print("JSON, notebook & embedded workers OK")
+          EOF
+      - name: Generate starter logo & ambient drone
+        run: |
+          python scripts/init_assets.py
+          ls -lh assets/

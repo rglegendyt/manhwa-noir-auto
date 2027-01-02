@@ -1,0 +1,87 @@
+name: YouTube Title & Thumbnail A/B Optimizer
+
+on:
+  schedule:
+    # Runs daily at 07:30 UTC (1:00 PM IST) — zero GPU quota
+    - cron: '30 7 * * *'
+  workflow_dispatch:
+    inputs:
+      test_hours:
+        description: 'Minimum hours per variant before checking view gate'
+        required: false
+        default: '48'
+      min_views:
+        description: 'Minimum new views gained per variant before rotating/judging'
+        required: false
+        default: '30'
+      max_hours:
+        description: 'Safety cap hours per variant if views stay low'
+        required: false
+        default: '168'
+
+permissions:
+  contents: write
+
+jobs:
+  optimize-titles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install minimal dependencies
+        run: pip install google-api-python-client google-auth google-auth-oauthlib
+
+      - name: Evaluate real views & rotate/lock winning titles + thumbnails
+        env:
+          YT_TOKEN_HI: ${{ secrets.YT_TOKEN_HI }}
+          TITLE_TEST_HOURS: ${{ github.event.inputs.test_hours || vars.TITLE_TEST_HOURS || '48' }}
+          TITLE_TEST_MIN_VIEWS: ${{ github.event.inputs.min_views || vars.TITLE_TEST_MIN_VIEWS || '30' }}
+          TITLE_TEST_MAX_HOURS: ${{ github.event.inputs.max_hours || vars.TITLE_TEST_MAX_HOURS || '168' }}
+        run: |
+          if [ -z "$YT_TOKEN_HI" ]; then
+            echo "::error::YT_TOKEN_HI secret is missing."
+            exit 1
+          fi
+          mkdir -p secrets
+          printf '%s' "$YT_TOKEN_HI" > secrets/yt_token_hi.json
+          python scripts/optimize_titles.py \
+            --token secrets/yt_token_hi.json \
+            --tests-file title_tests.json \
+            --hours "$TITLE_TEST_HOURS" \
+            --min-views "$TITLE_TEST_MIN_VIEWS" \
+            --max-hours "$TITLE_TEST_MAX_HOURS" \
+            --summary-file title_opt_summary.md
+
+      - name: Commit updated title_tests.json & ab_thumbs/
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A title_tests.json
+          [ -e ab_thumbs ] && git add -A ab_thumbs
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update YouTube title & thumbnail A/B test results"
+            git pull --rebase origin main || true
+            git push
+          fi
+
+      - name: Notify Discord (if any test updated)
+        if: always()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          if [ -s title_opt_summary.md ]; then
+            cat title_opt_summary.md >> "$GITHUB_STEP_SUMMARY"
+            python scripts/notify.py \
+              --title "Shadow Panel A/B Optimizer" \
+              --status "success" \
+              --links-file title_opt_summary.md
+          fi
